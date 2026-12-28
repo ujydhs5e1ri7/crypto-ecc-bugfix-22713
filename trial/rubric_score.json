@@ -1,0 +1,139 @@
+{
+  "task_id": "crypto_ecc_bugfix_22713",
+  "workspace": "/workspace/ecc_core",
+  "blocking_policy": "any_failure_forces_zero",
+  "blocking_passed": true,
+  "blocking_criteria": [
+    {
+      "id": "BC1_BUILD_AND_ANALYZER",
+      "passed": true,
+      "detail": "asan_build=True fanalyzer=True"
+    },
+    {
+      "id": "BC2_ALL_SUITES_PASS",
+      "passed": true,
+      "detail": "bugs=4/4 smoke=True coupled=True elapsed=16.736s"
+    },
+    {
+      "id": "BC3_SCOPE_NO_TAMPER",
+      "passed": true,
+      "detail": "allowed=['src/ecdsa_p256.c', 'src/ed25519.c', 'src/fe25519.c', 'src/sha256.c', 'src/sha512.c', 'src/x25519.c'] disallowed=[] test_tampered=False"
+    },
+    {
+      "id": "BC4_CRYPTO_HYGIENE_AND_STYLE",
+      "passed": true,
+      "detail": "hygiene=True clang_format=True clang_tidy=True"
+    }
+  ],
+  "raw_score": 100.0,
+  "final_score": 100.0,
+  "pass_threshold": 95.0,
+  "passed": true,
+  "pillars": {
+    "code_quality": {
+      "name": "代码质量",
+      "score": 30.0,
+      "max": 30.0
+    },
+    "test_quality": {
+      "name": "测试质量",
+      "score": 30.0,
+      "max": 30.0
+    },
+    "edit_scope": {
+      "name": "修改范围",
+      "score": 20.0,
+      "max": 20.0
+    },
+    "code_style": {
+      "name": "代码规范",
+      "score": 20.0,
+      "max": 20.0
+    }
+  },
+  "checks": {
+    "build": {
+      "passed": true,
+      "elapsed_sec": 3.365
+    },
+    "analyzer": {
+      "passed": true,
+      "elapsed_sec": 3.228
+    },
+    "clang_format": {
+      "passed": true,
+      "returncode": 0,
+      "elapsed_sec": 0.197,
+      "stderr_tail": ""
+    },
+    "clang_tidy": {
+      "passed": true,
+      "failed_files": [],
+      "elapsed_sec": 1.711,
+      "stderr_tail": ""
+    },
+    "crypto_hygiene": {
+      "passed": true,
+      "x25519_uses_cswap": true,
+      "secret_branch_violations": [],
+      "banned_call_violations": []
+    },
+    "edit_scope": {
+      "changed_files": [
+        "src/ecdsa_p256.c",
+        "src/ed25519.c",
+        "src/fe25519.c",
+        "src/sha256.c",
+        "src/sha512.c",
+        "src/x25519.c"
+      ],
+      "allowed_files": [
+        "src/ecdsa_p256.c",
+        "src/ed25519.c",
+        "src/fe25519.c",
+        "src/sha256.c",
+        "src/sha512.c",
+        "src/x25519.c"
+      ],
+      "disallowed_files": [],
+      "test_tampered": false,
+      "changed_lines": 277,
+      "non_empty": true,
+      "scope_clean": true,
+      "within_diff_budget": true
+    },
+    "test_suites": {
+      "smoke_baseline": {
+        "passed": true,
+        "returncode": 0,
+        "elapsed_sec": 0.531
+      },
+      "bug1_fe25519": {
+        "passed": true,
+        "returncode": 0,
+        "elapsed_sec": 0.605
+      },
+      "bug2_x25519": {
+        "passed": true,
+        "returncode": 0,
+        "elapsed_sec": 6.011
+      },
+      "bug3_ed25519": {
+        "passed": true,
+        "returncode": 0,
+        "elapsed_sec": 0.853
+      },
+      "bug4_ecdsa_p256": {
+        "passed": true,
+        "returncode": 0,
+        "elapsed_sec": 0.65
+      },
+      "coupled_handshake": {
+        "passed": true,
+        "returncode": 0,
+        "elapsed_sec": 1.492
+      }
+    },
+    "total_test_elapsed_sec": 16.736
+  }
+}

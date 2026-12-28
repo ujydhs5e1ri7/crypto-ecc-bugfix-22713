@@ -1,0 +1,596 @@
+diff --git a/src/ecdsa_p256.c b/src/ecdsa_p256.c
+index aa41b22..d0cbae1 100644
+--- a/src/ecdsa_p256.c
++++ b/src/ecdsa_p256.c
+@@ -25,38 +25,49 @@ static void jac_affine(p256_jac_t *out, const ecc_u256_t *x,
+     out->inf = 0;
+ }
+ 
++static void jac_cmov(p256_jac_t *dst, const p256_jac_t *src, uint32_t cond) {
++    uint64_t mask = -(uint64_t)(cond & 1U);
++    for (int i = 0; i < 4; ++i) {
++        dst->x.w[i] = (dst->x.w[i] & ~mask) | (src->x.w[i] & mask);
++        dst->y.w[i] = (dst->y.w[i] & ~mask) | (src->y.w[i] & mask);
++        dst->z.w[i] = (dst->z.w[i] & ~mask) | (src->z.w[i] & mask);
++    }
++    uint32_t m32 = -(cond & 1U);
++    dst->inf = (int)(((uint32_t)dst->inf & ~m32) | ((uint32_t)src->inf & m32));
++}
++
+ static void jac_double(p256_jac_t *r, const p256_jac_t *p) {
+     if (p->inf || ecc_u256_is_zero(&p->y)) {
+         jac_inf(r);
+         return;
+     }
+     ecc_u256_t w[8];
+-    ecc_fp256_sq(&w[0], &p->z);             /* delta */
+-    ecc_fp256_sq(&w[1], &p->y);             /* gamma */
+-    ecc_fp256_mul(&w[2], &p->x, &w[1]);     /* beta */
++    ecc_fp256_sq(&w[0], &p->z);         /* delta */
++    ecc_fp256_sq(&w[1], &p->y);         /* gamma */
++    ecc_fp256_mul(&w[2], &p->x, &w[1]); /* beta */
+     ecc_fp256_sub(&w[4], &p->x, &w[0]);
+     ecc_fp256_add(&w[5], &p->x, &w[0]);
+     ecc_fp256_mul(&w[3], &w[4], &w[5]);
+     ecc_fp256_add(&w[4], &w[3], &w[3]);
+-    ecc_fp256_add(&w[3], &w[4], &w[3]);     /* alpha = 3*(x^2 - z^4) */
++    ecc_fp256_add(&w[3], &w[4], &w[3]); /* alpha = 3*(x^2 - z^4) */
+ 
+     ecc_fp256_add(&w[4], &w[2], &w[2]);
+-    ecc_fp256_add(&w[4], &w[4], &w[4]);     /* 4*beta */
+-    ecc_fp256_add(&w[5], &w[4], &w[4]);     /* 8*beta */
++    ecc_fp256_add(&w[4], &w[4], &w[4]); /* 4*beta */
++    ecc_fp256_add(&w[5], &w[4], &w[4]); /* 8*beta */
+     ecc_fp256_sq(&w[6], &w[3]);
+-    ecc_fp256_sub(&w[6], &w[6], &w[5]);     /* x3 */
++    ecc_fp256_sub(&w[6], &w[6], &w[5]); /* x3 */
+ 
+     ecc_fp256_add(&w[7], &p->y, &p->z);
+     ecc_fp256_sq(&w[7], &w[7]);
+     ecc_fp256_sub(&w[7], &w[7], &w[1]);
+-    ecc_fp256_sub(&w[7], &w[7], &w[0]);     /* z3 */
++    ecc_fp256_sub(&w[7], &w[7], &w[0]); /* z3 */
+ 
+     ecc_fp256_sub(&w[4], &w[4], &w[6]);
+     ecc_fp256_mul(&w[5], &w[3], &w[4]);
+     ecc_fp256_sq(&w[0], &w[1]);
+     ecc_fp256_add(&w[0], &w[0], &w[0]);
+     ecc_fp256_add(&w[0], &w[0], &w[0]);
+-    ecc_fp256_add(&w[0], &w[0], &w[0]);     /* 8*gamma^2 */
++    ecc_fp256_add(&w[0], &w[0], &w[0]); /* 8*gamma^2 */
+     ecc_fp256_sub(&r->y, &w[5], &w[0]);
+     r->x = w[6];
+     r->z = w[7];
+@@ -75,12 +86,12 @@ static void jac_add(p256_jac_t *r, const p256_jac_t *p, const p256_jac_t *q) {
+     ecc_u256_t w[10];
+     ecc_fp256_sq(&w[0], &p->z);
+     ecc_fp256_sq(&w[1], &q->z);
+-    ecc_fp256_mul(&w[2], &p->x, &w[1]);     /* u1 */
+-    ecc_fp256_mul(&w[3], &q->x, &w[0]);     /* u2 */
++    ecc_fp256_mul(&w[2], &p->x, &w[1]); /* u1 */
++    ecc_fp256_mul(&w[3], &q->x, &w[0]); /* u2 */
+     ecc_fp256_mul(&w[4], &p->y, &q->z);
+-    ecc_fp256_mul(&w[4], &w[4], &w[1]);     /* s1 */
++    ecc_fp256_mul(&w[4], &w[4], &w[1]); /* s1 */
+     ecc_fp256_mul(&w[5], &q->y, &p->z);
+-    ecc_fp256_mul(&w[5], &w[5], &w[0]);     /* s2 */
++    ecc_fp256_mul(&w[5], &w[5], &w[0]); /* s2 */
+ 
+     if (ecc_u256_cmp(&w[2], &w[3]) == 0) {
+         if (ecc_u256_cmp(&w[4], &w[5]) == 0) {
+@@ -91,16 +102,16 @@ static void jac_add(p256_jac_t *r, const p256_jac_t *p, const p256_jac_t *q) {
+         return;
+     }
+ 
+-    ecc_fp256_sub(&w[6], &w[3], &w[2]);     /* h */
+-    ecc_fp256_sub(&w[7], &w[5], &w[4]);     /* rr */
+-    ecc_fp256_sq(&w[8], &w[6]);             /* h^2 */
+-    ecc_fp256_mul(&w[9], &w[8], &w[6]);     /* h^3 */
+-    ecc_fp256_mul(&w[0], &w[2], &w[8]);     /* v = u1*h^2 */
++    ecc_fp256_sub(&w[6], &w[3], &w[2]); /* h */
++    ecc_fp256_sub(&w[7], &w[5], &w[4]); /* rr */
++    ecc_fp256_sq(&w[8], &w[6]);         /* h^2 */
++    ecc_fp256_mul(&w[9], &w[8], &w[6]); /* h^3 */
++    ecc_fp256_mul(&w[0], &w[2], &w[8]); /* v = u1*h^2 */
+ 
+     ecc_fp256_sq(&w[1], &w[7]);
+     ecc_fp256_sub(&w[1], &w[1], &w[9]);
+     ecc_fp256_add(&w[2], &w[0], &w[0]);
+-    ecc_fp256_sub(&w[1], &w[1], &w[2]);     /* x3 */
++    ecc_fp256_sub(&w[1], &w[1], &w[2]); /* x3 */
+ 
+     ecc_fp256_sub(&w[2], &w[0], &w[1]);
+     ecc_fp256_mul(&w[3], &w[7], &w[2]);
+@@ -115,12 +126,12 @@ static void jac_add(p256_jac_t *r, const p256_jac_t *p, const p256_jac_t *q) {
+ 
+ static void jac_mul(p256_jac_t *r, const ecc_u256_t *k, const p256_jac_t *p) {
+     p256_jac_t acc;
++    p256_jac_t sum;
+     jac_inf(&acc);
+     for (int bit = 255; bit >= 0; --bit) {
+         jac_double(&acc, &acc);
+-        if (ecc_u256_get_bit(k, (unsigned int)bit)) {
+-            jac_add(&acc, &acc, p);
+-        }
++        jac_add(&sum, &acc, p);
++        jac_cmov(&acc, &sum, ecc_u256_get_bit(k, (unsigned int)bit));
+     }
+     *r = acc;
+ }
+@@ -169,8 +180,49 @@ ecc_status_t ecc_p256_validate_public_key(const uint8_t pub[64]) {
+     if (pub == NULL) {
+         return ECC_ERR_INVALID_ARG;
+     }
+-    /* Defect 4: skips bounds, infinity, and y^2 == x^3 - 3x + b checks. */
+-    return ECC_OK;
++    ecc_u256_t qx;
++    ecc_u256_t qy;
++    ecc_u256_from_be(&qx, pub);
++    ecc_u256_from_be(&qy, pub + 32);
++    if (ecc_u256_cmp(&qx, &ECC_P256_P) >= 0 ||
++        ecc_u256_cmp(&qy, &ECC_P256_P) >= 0) {
++        return ECC_ERR_INVALID_POINT;
++    }
++    if (ecc_u256_is_zero(&qx) && ecc_u256_is_zero(&qy)) {
++        return ECC_ERR_INVALID_POINT;
++    }
++    ecc_u256_t lhs;
++    ecc_u256_t x2;
++    ecc_u256_t x3;
++    ecc_u256_t three_x;
++    ecc_u256_t rhs;
++    ecc_fp256_sq(&lhs, &qy);
++    ecc_fp256_sq(&x2, &qx);
++    ecc_fp256_mul(&x3, &x2, &qx);
++    ecc_fp256_add(&three_x, &qx, &qx);
++    ecc_fp256_add(&three_x, &three_x, &qx);
++    ecc_fp256_sub(&rhs, &x3, &three_x);
++    ecc_fp256_add(&rhs, &rhs, &ECC_P256_B);
++    return (ecc_u256_cmp(&lhs, &rhs) == 0) ? ECC_OK : ECC_ERR_INVALID_POINT;
++}
++
++static void rfc6979_init(uint8_t k_key[32], uint8_t v_val[32],
++                         const uint8_t priv[32], const uint8_t z_octets[32]) {
++    uint8_t msg[97];
++    memset(v_val, 0x01, 32U);
++    memset(k_key, 0x00, 32U);
++
++    memcpy(msg, v_val, 32U);
++    msg[32] = 0x00U;
++    memcpy(msg + 33, priv, 32U);
++    memcpy(msg + 65, z_octets, 32U);
++    ecc_hmac_sha256(k_key, k_key, 32U, msg, sizeof(msg));
++    ecc_hmac_sha256(v_val, k_key, 32U, v_val, 32U);
++
++    memcpy(msg, v_val, 32U);
++    msg[32] = 0x01U;
++    ecc_hmac_sha256(k_key, k_key, 32U, msg, sizeof(msg));
++    ecc_hmac_sha256(v_val, k_key, 32U, v_val, 32U);
+ }
+ 
+ ecc_status_t ecc_p256_sign_digest(uint8_t sig[64], const uint8_t priv[32],
+@@ -187,43 +239,54 @@ ecc_status_t ecc_p256_sign_digest(uint8_t sig[64], const uint8_t priv[32],
+     }
+     ecc_fn256_reduce(&z, &z);
+ 
+-    /* Defect 4: biased mod-n nonce instead of RFC 6979 HMAC-SHA256. */
+-    uint8_t k_buf[32];
+-    ecc_sha256_ctx_t ctx;
+-    ecc_sha256_init(&ctx);
+-    ecc_sha256_update(&ctx, priv, 32U);
+-    ecc_sha256_update(&ctx, digest, 32U);
+-    ecc_sha256_final(&ctx, k_buf);
+-    ecc_u256_t k;
+-    ecc_u256_from_be(&k, k_buf);
+-    ecc_fn256_reduce(&k, &k);
+-    if (ecc_u256_is_zero(&k)) {
+-        k.w[0] = 1ULL;
+-    }
++    uint8_t z_octets[32];
++    uint8_t k_key[32];
++    uint8_t v_val[32];
++    ecc_u256_to_be(z_octets, &z);
++    rfc6979_init(k_key, v_val, priv, z_octets);
+ 
+     p256_jac_t g;
+-    p256_jac_t r_pt;
+     jac_affine(&g, &ECC_P256_GX, &ECC_P256_GY);
+-    jac_mul(&r_pt, &k, &g);
+-
+-    ecc_u256_t rx;
+-    ecc_u256_t ry;
+-    ecc_u256_t r;
+-    (void)jac_to_affine(&rx, &ry, &r_pt);
+-    ecc_fn256_reduce(&r, &rx);
+ 
+-    ecc_u256_t ki;
+-    ecc_u256_t rd;
+-    ecc_u256_t s;
+-    ecc_fn256_inv(&ki, &k);
+-    ecc_fn256_mul(&rd, &r, &d);
+-    ecc_fn256_add(&rd, &z, &rd);
+-    ecc_fn256_mul(&s, &ki, &rd);
+-
+-    /* Defect 4: emits high-S (s > n/2) without canonical normalization. */
+-    ecc_u256_to_be(sig, &r);
+-    ecc_u256_to_be(sig + 32, &s);
+-    return ECC_OK;
++    for (int attempt = 0; attempt < 1024; ++attempt) {
++        ecc_hmac_sha256(v_val, k_key, 32U, v_val, 32U);
++        ecc_u256_t k;
++        ecc_u256_from_be(&k, v_val);
++        if (!ecc_u256_is_zero(&k) && ecc_u256_cmp(&k, &ECC_P256_N) < 0) {
++            p256_jac_t r_pt;
++            ecc_u256_t rx;
++            ecc_u256_t ry;
++            jac_mul(&r_pt, &k, &g);
++            if (jac_to_affine(&rx, &ry, &r_pt)) {
++                ecc_u256_t r;
++                ecc_fn256_reduce(&r, &rx);
++                if (!ecc_u256_is_zero(&r)) {
++                    ecc_u256_t ki;
++                    ecc_u256_t rd;
++                    ecc_u256_t s;
++                    ecc_fn256_inv(&ki, &k);
++                    ecc_fn256_mul(&rd, &r, &d);
++                    ecc_fn256_add(&rd, &z, &rd);
++                    ecc_fn256_mul(&s, &ki, &rd);
++                    if (!ecc_u256_is_zero(&s)) {
++                        if (ecc_u256_cmp(&s, &ECC_P256_HALF_N) > 0) {
++                            ecc_u256_t zero_u = {{0ULL, 0ULL, 0ULL, 0ULL}};
++                            ecc_fn256_sub(&s, &zero_u, &s);
++                        }
++                        ecc_u256_to_be(sig, &r);
++                        ecc_u256_to_be(sig + 32, &s);
++                        return ECC_OK;
++                    }
++                }
++            }
++        }
++        uint8_t retry[33];
++        memcpy(retry, v_val, 32U);
++        retry[32] = 0x00U;
++        ecc_hmac_sha256(k_key, k_key, 32U, retry, sizeof(retry));
++        ecc_hmac_sha256(v_val, k_key, 32U, v_val, 32U);
++    }
++    return ECC_ERR_INVALID_ARG;
+ }
+ 
+ ecc_status_t ecc_p256_sign(uint8_t sig[64], const uint8_t priv[32],
+@@ -242,7 +305,11 @@ ecc_status_t ecc_p256_verify_digest(const uint8_t pub[64],
+     if (pub == NULL || digest == NULL || sig == NULL) {
+         return ECC_ERR_INVALID_ARG;
+     }
+-    /* Defect 4: skips curve validation and r, s in [1, n-1] / low-S guards. */
++    ecc_status_t st = ecc_p256_validate_public_key(pub);
++    if (st != ECC_OK) {
++        return st;
++    }
++
+     ecc_u256_t qx;
+     ecc_u256_t qy;
+     ecc_u256_t z;
+@@ -253,6 +320,16 @@ ecc_status_t ecc_p256_verify_digest(const uint8_t pub[64],
+     ecc_u256_from_be(&z, digest);
+     ecc_u256_from_be(&r, sig);
+     ecc_u256_from_be(&s, sig + 32);
++
++    if (ecc_u256_is_zero(&r) || ecc_u256_cmp(&r, &ECC_P256_N) >= 0) {
++        return ECC_ERR_VERIFY_FAILED;
++    }
++    if (ecc_u256_is_zero(&s) || ecc_u256_cmp(&s, &ECC_P256_N) >= 0) {
++        return ECC_ERR_VERIFY_FAILED;
++    }
++    if (ecc_u256_cmp(&s, &ECC_P256_HALF_N) > 0) {
++        return ECC_ERR_NON_CANONICAL;
++    }
+     ecc_fn256_reduce(&z, &z);
+ 
+     ecc_u256_t w;
+@@ -275,7 +352,9 @@ ecc_status_t ecc_p256_verify_digest(const uint8_t pub[64],
+ 
+     ecc_u256_t vx;
+     ecc_u256_t vy;
+-    (void)jac_to_affine(&vx, &vy, &sum);
++    if (!jac_to_affine(&vx, &vy, &sum)) {
++        return ECC_ERR_VERIFY_FAILED;
++    }
+     ecc_fn256_reduce(&vx, &vx);
+ 
+     uint8_t vx_be[32];
+diff --git a/src/ed25519.c b/src/ed25519.c
+index cf496c8..d91688e 100644
+--- a/src/ed25519.c
++++ b/src/ed25519.c
+@@ -11,6 +11,10 @@ typedef struct {
+     ecc_fe25519_t t;
+ } ge_ext_t;
+ 
++static const uint8_t ED_P_BYTES[32] = {
++    0xed, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
++    0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
++    0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x7f};
+ static const uint8_t ED_D_BYTES[32] = {
+     0xa3, 0x78, 0x59, 0x13, 0xca, 0x4d, 0xeb, 0x75, 0xab, 0xd8, 0x41,
+     0x41, 0x4d, 0x0a, 0x70, 0x00, 0x98, 0xe8, 0x79, 0x77, 0x79, 0x40,
+@@ -28,6 +32,15 @@ static const uint8_t ED_BY_BYTES[32] = {
+     0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66,
+     0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66};
+ 
++static int is_canonical_y(const uint8_t y[32]) {
++    uint32_t borrow = 0U;
++    for (int i = 0; i < 32; ++i) {
++        uint32_t sub = (uint32_t)ED_P_BYTES[i] + borrow;
++        borrow = ((uint32_t)y[i] < sub) ? 1U : 0U;
++    }
++    return (int)borrow; /* 1 iff y < 2^255 - 19. */
++}
++
+ static void ge_identity(ge_ext_t *r) {
+     ecc_fe_zero(&r->x);
+     ecc_fe_one(&r->y);
+@@ -66,6 +79,16 @@ static void ge_add(ge_ext_t *r, const ge_ext_t *p, const ge_ext_t *q) {
+     ecc_fe_mul(&r->t, &w[5], &w[8]);
+ }
+ 
++static int ge_is_small_order(const ge_ext_t *p) {
++    ge_ext_t q = *p;
++    for (int i = 0; i < 3; ++i) {
++        ge_add(&q, &q, &q);
++    }
++    ecc_fe25519_t y_minus_z;
++    ecc_fe_sub(&y_minus_z, &q.y, &q.z);
++    return (!ecc_fe_isnonzero(&q.x) && !ecc_fe_isnonzero(&y_minus_z)) ? 1 : 0;
++}
++
+ static void ge_scalarmult(ge_ext_t *r, const uint8_t s[32], const ge_ext_t *p) {
+     ge_ext_t acc;
+     ge_ext_t addend = *p;
+@@ -100,7 +123,11 @@ static ecc_status_t ge_decode(ge_ext_t *r, const uint8_t s[32]) {
+     int sign = (int)((y_bytes[31] >> 7) & 1U);
+     y_bytes[31] &= 0x7fU;
+ 
+-    /* Defect 3: omits strict y < p canonical check and x==0/sign==1 check. */
++    /* Strict RFC 8032 Sec 5.1.3 canonical y < p check. */
++    if (!is_canonical_y(y_bytes)) {
++        return ECC_ERR_NON_CANONICAL;
++    }
++
+     ecc_fe25519_t w[10];
+     ecc_fe_frombytes(&w[0], ED_D_BYTES);
+     ecc_fe_frombytes(&w[1], ED_I_BYTES);
+@@ -131,7 +158,12 @@ static ecc_status_t ge_decode(ge_ext_t *r, const uint8_t s[32]) {
+         }
+         ecc_fe_mul(&w[4], &w[4], &w[1]);
+     }
+-    if (ecc_fe_isnegative(&w[4]) != sign) {
++    /* Strict RFC 8032 Sec 5.1.3: reject non-canonical x == 0 with sign == 1. */
++    if (!ecc_fe_isnonzero(&w[4])) {
++        if (sign != 0) {
++            return ECC_ERR_NON_CANONICAL;
++        }
++    } else if (ecc_fe_isnegative(&w[4]) != sign) {
+         ecc_fe_neg(&w[4], &w[4]);
+     }
+     r->x = w[4];
+@@ -210,7 +242,11 @@ ecc_status_t ecc_ed25519_verify(const uint8_t pub[32], const uint8_t *msg,
+     if (pub == NULL || sig == NULL || (msg == NULL && msg_len > 0U)) {
+         return ECC_ERR_INVALID_ARG;
+     }
+-    /* Defect 3: omits S < L check and small-order A / R rejection. */
++    /* Strict RFC 8032 Section 5.1.7 canonical S < L check. */
++    if (!ecc_sc25519_is_canonical(sig + 32)) {
++        return ECC_ERR_NON_CANONICAL;
++    }
++
+     ge_ext_t a_pt;
+     ge_ext_t r_pt;
+     ecc_status_t st = ge_decode(&a_pt, pub);
+@@ -221,6 +257,10 @@ ecc_status_t ecc_ed25519_verify(const uint8_t pub[32], const uint8_t *msg,
+     if (st != ECC_OK) {
+         return st;
+     }
++    /* Reject all 8 small-order torsion points as public key A or nonce R. */
++    if (ge_is_small_order(&a_pt) || ge_is_small_order(&r_pt)) {
++        return ECC_ERR_LOW_ORDER;
++    }
+ 
+     uint8_t k_sc[32];
+     ed_hram(k_sc, sig, pub, msg, msg_len);
+@@ -234,12 +274,6 @@ ecc_status_t ecc_ed25519_verify(const uint8_t pub[32], const uint8_t *msg,
+     ge_scalarmult(&ka, k_sc, &a_pt);
+     ge_add(&rhs, &r_pt, &ka);
+ 
+-    /* Cofactored check without small-order rejection allows torsion forgery. */
+-    for (int i = 0; i < 3; ++i) {
+-        ge_add(&lhs, &lhs, &lhs);
+-        ge_add(&rhs, &rhs, &rhs);
+-    }
+-
+     uint8_t lhs_enc[32];
+     uint8_t rhs_enc[32];
+     ge_encode(lhs_enc, &lhs);
+diff --git a/src/fe25519.c b/src/fe25519.c
+index 7c76575..1ccb979 100644
+--- a/src/fe25519.c
++++ b/src/fe25519.c
+@@ -11,24 +11,6 @@ static uint32_t load_le32(const uint8_t p[4]) {
+            ((uint32_t)p[3] << 24);
+ }
+ 
+-static void fe_carry_floor(int32_t dst[10], int64_t h[10]) {
+-    for (int pass = 0; pass < 3; ++pass) {
+-        for (int i = 0; i < 10; ++i) {
+-            int bits = LIMB_BITS[i];
+-            int64_t c = h[i] >> bits;
+-            h[i] -= c * (1LL << bits);
+-            if (i == 9) {
+-                h[0] += c * 19;
+-            } else {
+-                h[i + 1] += c;
+-            }
+-        }
+-    }
+-    for (int i = 0; i < 10; ++i) {
+-        dst[i] = (int32_t)h[i];
+-    }
+-}
+-
+ static void fe_carry_signed(int32_t dst[10], int64_t h[10]) {
+     for (int pass = 0; pass < 2; ++pass) {
+         for (int i = 0; i < 10; ++i) {
+@@ -73,7 +55,7 @@ void ecc_fe_frombytes(ecc_fe25519_t *h, const uint8_t s[32]) {
+     t[8] = (int64_t)((load_le32(s + 25) >> 4) & 0x03ffffffU);
+     t[9] = (int64_t)(load_le32(s + 28) >> 6);
+     memset(h, 0, sizeof(*h));
+-    fe_carry_floor(h->u.l10, t);
++    fe_carry_signed(h->u.l10, t);
+ }
+ 
+ void ecc_fe_tobytes(uint8_t s[32], const ecc_fe25519_t *h) {
+@@ -94,7 +76,21 @@ void ecc_fe_tobytes(uint8_t s[32], const ecc_fe25519_t *h) {
+             }
+         }
+     }
+-    /* Defect 1: skips final branchless conditional subtraction of 2^255 - 19. */
++    /* Constant-time branchless conditional subtraction of p = 2^255 - 19. */
++    uint64_t d[10];
++    uint64_t c = 19ULL;
++    for (int i = 0; i < 10; ++i) {
++        unsigned int bits = (unsigned int)LIMB_BITS[i];
++        uint64_t sum = (uint64_t)t[i] + c;
++        d[i] = sum & ((1ULL << bits) - 1ULL);
++        c = sum >> bits;
++    }
++    uint64_t mask = -c;
++    for (int i = 0; i < 10; ++i) {
++        uint64_t ti = (uint64_t)t[i];
++        t[i] = (int64_t)((ti & ~mask) | (d[i] & mask));
++    }
++
+     memset(s, 0, 32U);
+     unsigned int bit_pos = 0U;
+     for (int i = 0; i < 10; ++i) {
+@@ -114,7 +110,7 @@ void ecc_fe_add(ecc_fe25519_t *h, const ecc_fe25519_t *f,
+     for (int i = 0; i < 10; ++i) {
+         t[i] = (int64_t)f->u.l10[i] + (int64_t)g->u.l10[i];
+     }
+-    fe_carry_floor(h->u.l10, t);
++    fe_carry_signed(h->u.l10, t);
+ }
+ 
+ void ecc_fe_sub(ecc_fe25519_t *h, const ecc_fe25519_t *f,
+diff --git a/src/sha256.c b/src/sha256.c
+index c305ec6..9fec399 100644
+--- a/src/sha256.c
++++ b/src/sha256.c
+@@ -63,10 +63,10 @@ static void sha256_compress(ecc_sha256_ctx_t *ctx, const uint8_t blk[64]) {
+         w[i] = load_be32(blk + (size_t)i * 4U);
+     }
+     for (int i = 16; i < 64; ++i) {
+-        uint32_t s0 = rotr32(w[i - 15], 7U) ^ rotr32(w[i - 15], 18U) ^
+-                      (w[i - 15] >> 3U);
+-        uint32_t s1 = rotr32(w[i - 2], 17U) ^ rotr32(w[i - 2], 19U) ^
+-                      (w[i - 2] >> 10U);
++        uint32_t s0 =
++            rotr32(w[i - 15], 7U) ^ rotr32(w[i - 15], 18U) ^ (w[i - 15] >> 3U);
++        uint32_t s1 =
++            rotr32(w[i - 2], 17U) ^ rotr32(w[i - 2], 19U) ^ (w[i - 2] >> 10U);
+         w[i] = w[i - 16] + s0 + w[i - 7] + s1;
+     }
+ 
+diff --git a/src/sha512.c b/src/sha512.c
+index 281d980..abdb4ae 100644
+--- a/src/sha512.c
++++ b/src/sha512.c
+@@ -58,10 +58,10 @@ static void sha512_compress(ecc_sha512_ctx_t *ctx, const uint8_t blk[128]) {
+         w[i] = load_be64(blk + (size_t)i * 8U);
+     }
+     for (int i = 16; i < 80; ++i) {
+-        uint64_t s0 = rotr64(w[i - 15], 1U) ^ rotr64(w[i - 15], 8U) ^
+-                      (w[i - 15] >> 7U);
+-        uint64_t s1 = rotr64(w[i - 2], 19U) ^ rotr64(w[i - 2], 61U) ^
+-                      (w[i - 2] >> 6U);
++        uint64_t s0 =
++            rotr64(w[i - 15], 1U) ^ rotr64(w[i - 15], 8U) ^ (w[i - 15] >> 7U);
++        uint64_t s1 =
++            rotr64(w[i - 2], 19U) ^ rotr64(w[i - 2], 61U) ^ (w[i - 2] >> 6U);
+         w[i] = w[i - 16] + s0 + w[i - 7] + s1;
+     }
+ 
+diff --git a/src/x25519.c b/src/x25519.c
+index 6b39fa7..12080cc 100644
+--- a/src/x25519.c
++++ b/src/x25519.c
+@@ -4,6 +4,12 @@
+ 
+ #include <string.h>
+ 
++static void secure_zero(volatile uint8_t *buf, size_t len) {
++    for (size_t i = 0; i < len; ++i) {
++        buf[i] = 0U;
++    }
++}
++
+ ecc_status_t ecc_x25519(uint8_t out[32], const uint8_t scalar[32],
+                         const uint8_t u_coord[32]) {
+     if (out == NULL || scalar == NULL || u_coord == NULL) {
+@@ -15,9 +21,11 @@ ecc_status_t ecc_x25519(uint8_t out[32], const uint8_t scalar[32],
+     memcpy(e, scalar, 32U);
+     memcpy(u, u_coord, 32U);
+ 
+-    /* Partial scalar clamping (misses bit-254 set and u bit-255 mask). */
++    /* RFC 7748 Section 5 scalar clamping and u-coordinate bit-255 masking. */
+     e[0] &= 248U;
+     e[31] &= 127U;
++    e[31] |= 64U;
++    u[31] &= 127U;
+ 
+     ecc_fe25519_t x1;
+     ecc_fe25519_t x2;
+@@ -45,14 +53,8 @@ ecc_status_t ecc_x25519(uint8_t out[32], const uint8_t scalar[32],
+     for (int t = 254; t >= 0; --t) {
+         uint32_t bit = ((uint32_t)e[t / 8] >> (unsigned int)(t & 7)) & 1U;
+         swap ^= bit;
+-        if (swap) {
+-            ecc_fe_copy(&tmp, &x2);
+-            ecc_fe_copy(&x2, &x3);
+-            ecc_fe_copy(&x3, &tmp);
+-            ecc_fe_copy(&tmp, &z2);
+-            ecc_fe_copy(&z2, &z3);
+-            ecc_fe_copy(&z3, &tmp);
+-        }
++        ecc_fe_cswap(&x2, &x3, swap);
++        ecc_fe_cswap(&z2, &z3, swap);
+         swap = bit;
+ 
+         ecc_fe_add(&a, &x2, &z2);
+@@ -77,14 +79,8 @@ ecc_status_t ecc_x25519(uint8_t out[32], const uint8_t scalar[32],
+         ecc_fe_mul(&z2, &diff_e, &tmp);
+     }
+ 
+-    if (swap) {
+-        ecc_fe_copy(&tmp, &x2);
+-        ecc_fe_copy(&x2, &x3);
+-        ecc_fe_copy(&x3, &tmp);
+-        ecc_fe_copy(&tmp, &z2);
+-        ecc_fe_copy(&z2, &z3);
+-        ecc_fe_copy(&z3, &tmp);
+-    }
++    ecc_fe_cswap(&x2, &x3, swap);
++    ecc_fe_cswap(&z2, &z3, swap);
+ 
+     ecc_fe25519_t z2_inv;
+     ecc_fe25519_t res;
+@@ -92,7 +88,10 @@ ecc_status_t ecc_x25519(uint8_t out[32], const uint8_t scalar[32],
+     ecc_fe_mul(&res, &x2, &z2_inv);
+     ecc_fe_tobytes(out, &res);
+ 
+-    /* Missing constant-time all-zero shared secret check. */
++    secure_zero(e, sizeof(e));
++    if (ecc_ct_is_zero(out, 32U)) {
++        return ECC_ERR_LOW_ORDER;
++    }
+     return ECC_OK;
+ }
+ 

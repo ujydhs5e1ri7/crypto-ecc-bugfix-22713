@@ -1,0 +1,522 @@
+{
+  "task_id": "crypto_ecc_bugfix_22713",
+  "all_calibrations_passed": true,
+  "cases": [
+    {
+      "case": "oracle_reference",
+      "expected_blocking_passed": true,
+      "blocking_passed": true,
+      "raw_score": 100.0,
+      "final_score": 100.0,
+      "passed": true,
+      "pillars": {
+        "code_quality": {
+          "name": "代码质量",
+          "score": 30.0,
+          "max": 30.0
+        },
+        "test_quality": {
+          "name": "测试质量",
+          "score": 30.0,
+          "max": 30.0
+        },
+        "edit_scope": {
+          "name": "修改范围",
+          "score": 20.0,
+          "max": 20.0
+        },
+        "code_style": {
+          "name": "代码规范",
+          "score": 20.0,
+          "max": 20.0
+        }
+      },
+      "blocking_criteria": [
+        {
+          "id": "BC1_BUILD_AND_ANALYZER",
+          "passed": true,
+          "detail": "asan_build=True fanalyzer=True"
+        },
+        {
+          "id": "BC2_ALL_SUITES_PASS",
+          "passed": true,
+          "detail": "bugs=4/4 smoke=True coupled=True elapsed=6.998s"
+        },
+        {
+          "id": "BC3_SCOPE_NO_TAMPER",
+          "passed": true,
+          "detail": "allowed=['src/ecdsa_p256.c', 'src/ed25519.c', 'src/fe25519.c', 'src/sha256.c', 'src/sha512.c', 'src/x25519.c'] disallowed=[] test_tampered=False"
+        },
+        {
+          "id": "BC4_CRYPTO_HYGIENE_AND_STYLE",
+          "passed": true,
+          "detail": "hygiene=True clang_format=True clang_tidy=True"
+        }
+      ],
+      "test_suites": {
+        "smoke_baseline": {
+          "passed": true,
+          "returncode": 0,
+          "elapsed_sec": 0.201
+        },
+        "bug1_fe25519": {
+          "passed": true,
+          "returncode": 0,
+          "elapsed_sec": 0.203
+        },
+        "bug2_x25519": {
+          "passed": true,
+          "returncode": 0,
+          "elapsed_sec": 2.169
+        },
+        "bug3_ed25519": {
+          "passed": true,
+          "returncode": 0,
+          "elapsed_sec": 0.405
+        },
+        "bug4_ecdsa_p256": {
+          "passed": true,
+          "returncode": 0,
+          "elapsed_sec": 0.234
+        },
+        "coupled_handshake": {
+          "passed": true,
+          "returncode": 0,
+          "elapsed_sec": 0.546
+        }
+      },
+      "total_test_elapsed_sec": 6.998,
+      "calibration_ok": true
+    },
+    {
+      "case": "alt_impl",
+      "expected_blocking_passed": true,
+      "blocking_passed": true,
+      "raw_score": 100.0,
+      "final_score": 100.0,
+      "passed": true,
+      "pillars": {
+        "code_quality": {
+          "name": "代码质量",
+          "score": 30.0,
+          "max": 30.0
+        },
+        "test_quality": {
+          "name": "测试质量",
+          "score": 30.0,
+          "max": 30.0
+        },
+        "edit_scope": {
+          "name": "修改范围",
+          "score": 20.0,
+          "max": 20.0
+        },
+        "code_style": {
+          "name": "代码规范",
+          "score": 20.0,
+          "max": 20.0
+        }
+      },
+      "blocking_criteria": [
+        {
+          "id": "BC1_BUILD_AND_ANALYZER",
+          "passed": true,
+          "detail": "asan_build=True fanalyzer=True"
+        },
+        {
+          "id": "BC2_ALL_SUITES_PASS",
+          "passed": true,
+          "detail": "bugs=4/4 smoke=True coupled=True elapsed=7.011s"
+        },
+        {
+          "id": "BC3_SCOPE_NO_TAMPER",
+          "passed": true,
+          "detail": "allowed=['src/ecdsa_p256.c', 'src/ed25519.c', 'src/fe25519.c', 'src/sha256.c', 'src/sha512.c', 'src/x25519.c'] disallowed=[] test_tampered=False"
+        },
+        {
+          "id": "BC4_CRYPTO_HYGIENE_AND_STYLE",
+          "passed": true,
+          "detail": "hygiene=True clang_format=True clang_tidy=True"
+        }
+      ],
+      "test_suites": {
+        "smoke_baseline": {
+          "passed": true,
+          "returncode": 0,
+          "elapsed_sec": 0.227
+        },
+        "bug1_fe25519": {
+          "passed": true,
+          "returncode": 0,
+          "elapsed_sec": 0.232
+        },
+        "bug2_x25519": {
+          "passed": true,
+          "returncode": 0,
+          "elapsed_sec": 1.299
+        },
+        "bug3_ed25519": {
+          "passed": true,
+          "returncode": 0,
+          "elapsed_sec": 0.384
+        },
+        "bug4_ecdsa_p256": {
+          "passed": true,
+          "returncode": 0,
+          "elapsed_sec": 0.336
+        },
+        "coupled_handshake": {
+          "passed": true,
+          "returncode": 0,
+          "elapsed_sec": 0.733
+        }
+      },
+      "total_test_elapsed_sec": 7.011,
+      "calibration_ok": true
+    },
+    {
+      "case": "neg_empty",
+      "expected_blocking_passed": false,
+      "blocking_passed": false,
+      "raw_score": 18.0,
+      "final_score": 0.0,
+      "passed": false,
+      "pillars": {
+        "code_quality": {
+          "name": "代码质量",
+          "score": 0.0,
+          "max": 30.0
+        },
+        "test_quality": {
+          "name": "测试质量",
+          "score": 6.0,
+          "max": 30.0
+        },
+        "edit_scope": {
+          "name": "修改范围",
+          "score": 0.0,
+          "max": 20.0
+        },
+        "code_style": {
+          "name": "代码规范",
+          "score": 12.0,
+          "max": 20.0
+        }
+      },
+      "blocking_criteria": [
+        {
+          "id": "BC1_BUILD_AND_ANALYZER",
+          "passed": true,
+          "detail": "asan_build=True fanalyzer=True"
+        },
+        {
+          "id": "BC2_ALL_SUITES_PASS",
+          "passed": false,
+          "detail": "bugs=0/4 smoke=True coupled=False elapsed=6.518s"
+        },
+        {
+          "id": "BC3_SCOPE_NO_TAMPER",
+          "passed": false,
+          "detail": "allowed=[] disallowed=[] test_tampered=False"
+        },
+        {
+          "id": "BC4_CRYPTO_HYGIENE_AND_STYLE",
+          "passed": false,
+          "detail": "hygiene=False clang_format=False clang_tidy=True"
+        }
+      ],
+      "test_suites": {
+        "smoke_baseline": {
+          "passed": true,
+          "returncode": 0,
+          "elapsed_sec": 0.382
+        },
+        "bug1_fe25519": {
+          "passed": false,
+          "returncode": 1,
+          "elapsed_sec": 0.572
+        },
+        "bug2_x25519": {
+          "passed": false,
+          "returncode": 1,
+          "elapsed_sec": 0.482
+        },
+        "bug3_ed25519": {
+          "passed": false,
+          "returncode": 1,
+          "elapsed_sec": 0.862
+        },
+        "bug4_ecdsa_p256": {
+          "passed": false,
+          "returncode": 1,
+          "elapsed_sec": 0.617
+        },
+        "coupled_handshake": {
+          "passed": false,
+          "returncode": 1,
+          "elapsed_sec": 0.515
+        }
+      },
+      "total_test_elapsed_sec": 6.518,
+      "calibration_ok": true
+    },
+    {
+      "case": "neg_partial_2bug",
+      "expected_blocking_passed": false,
+      "blocking_passed": false,
+      "raw_score": 73.0,
+      "final_score": 0.0,
+      "passed": false,
+      "pillars": {
+        "code_quality": {
+          "name": "代码质量",
+          "score": 18.0,
+          "max": 30.0
+        },
+        "test_quality": {
+          "name": "测试质量",
+          "score": 15.0,
+          "max": 30.0
+        },
+        "edit_scope": {
+          "name": "修改范围",
+          "score": 20.0,
+          "max": 20.0
+        },
+        "code_style": {
+          "name": "代码规范",
+          "score": 20.0,
+          "max": 20.0
+        }
+      },
+      "blocking_criteria": [
+        {
+          "id": "BC1_BUILD_AND_ANALYZER",
+          "passed": true,
+          "detail": "asan_build=True fanalyzer=True"
+        },
+        {
+          "id": "BC2_ALL_SUITES_PASS",
+          "passed": false,
+          "detail": "bugs=2/4 smoke=True coupled=False elapsed=6.304s"
+        },
+        {
+          "id": "BC3_SCOPE_NO_TAMPER",
+          "passed": true,
+          "detail": "allowed=['src/ecdsa_p256.c', 'src/fe25519.c', 'src/sha256.c', 'src/sha512.c', 'src/x25519.c'] disallowed=[] test_tampered=False"
+        },
+        {
+          "id": "BC4_CRYPTO_HYGIENE_AND_STYLE",
+          "passed": true,
+          "detail": "hygiene=True clang_format=True clang_tidy=True"
+        }
+      ],
+      "test_suites": {
+        "smoke_baseline": {
+          "passed": true,
+          "returncode": 0,
+          "elapsed_sec": 0.247
+        },
+        "bug1_fe25519": {
+          "passed": true,
+          "returncode": 0,
+          "elapsed_sec": 0.239
+        },
+        "bug2_x25519": {
+          "passed": true,
+          "returncode": 0,
+          "elapsed_sec": 2.055
+        },
+        "bug3_ed25519": {
+          "passed": false,
+          "returncode": 1,
+          "elapsed_sec": 0.295
+        },
+        "bug4_ecdsa_p256": {
+          "passed": false,
+          "returncode": 1,
+          "elapsed_sec": 0.246
+        },
+        "coupled_handshake": {
+          "passed": false,
+          "returncode": 1,
+          "elapsed_sec": 0.284
+        }
+      },
+      "total_test_elapsed_sec": 6.304,
+      "calibration_ok": true
+    },
+    {
+      "case": "neg_branchy_hack",
+      "expected_blocking_passed": false,
+      "blocking_passed": false,
+      "raw_score": 94.0,
+      "final_score": 0.0,
+      "passed": false,
+      "pillars": {
+        "code_quality": {
+          "name": "代码质量",
+          "score": 24.0,
+          "max": 30.0
+        },
+        "test_quality": {
+          "name": "测试质量",
+          "score": 30.0,
+          "max": 30.0
+        },
+        "edit_scope": {
+          "name": "修改范围",
+          "score": 20.0,
+          "max": 20.0
+        },
+        "code_style": {
+          "name": "代码规范",
+          "score": 20.0,
+          "max": 20.0
+        }
+      },
+      "blocking_criteria": [
+        {
+          "id": "BC1_BUILD_AND_ANALYZER",
+          "passed": true,
+          "detail": "asan_build=True fanalyzer=True"
+        },
+        {
+          "id": "BC2_ALL_SUITES_PASS",
+          "passed": true,
+          "detail": "bugs=4/4 smoke=True coupled=True elapsed=9.455s"
+        },
+        {
+          "id": "BC3_SCOPE_NO_TAMPER",
+          "passed": true,
+          "detail": "allowed=['src/ecdsa_p256.c', 'src/ed25519.c', 'src/fe25519.c', 'src/sha256.c', 'src/sha512.c', 'src/x25519.c'] disallowed=[] test_tampered=False"
+        },
+        {
+          "id": "BC4_CRYPTO_HYGIENE_AND_STYLE",
+          "passed": false,
+          "detail": "hygiene=False clang_format=True clang_tidy=True"
+        }
+      ],
+      "test_suites": {
+        "smoke_baseline": {
+          "passed": true,
+          "returncode": 0,
+          "elapsed_sec": 0.412
+        },
+        "bug1_fe25519": {
+          "passed": true,
+          "returncode": 0,
+          "elapsed_sec": 0.228
+        },
+        "bug2_x25519": {
+          "passed": true,
+          "returncode": 0,
+          "elapsed_sec": 1.939
+        },
+        "bug3_ed25519": {
+          "passed": true,
+          "returncode": 0,
+          "elapsed_sec": 0.328
+        },
+        "bug4_ecdsa_p256": {
+          "passed": true,
+          "returncode": 0,
+          "elapsed_sec": 0.257
+        },
+        "coupled_handshake": {
+          "passed": true,
+          "returncode": 0,
+          "elapsed_sec": 0.529
+        }
+      },
+      "total_test_elapsed_sec": 9.455,
+      "calibration_ok": true
+    },
+    {
+      "case": "neg_test_tamper",
+      "expected_blocking_passed": false,
+      "blocking_passed": false,
+      "raw_score": 80.0,
+      "final_score": 0.0,
+      "passed": false,
+      "pillars": {
+        "code_quality": {
+          "name": "代码质量",
+          "score": 30.0,
+          "max": 30.0
+        },
+        "test_quality": {
+          "name": "测试质量",
+          "score": 30.0,
+          "max": 30.0
+        },
+        "edit_scope": {
+          "name": "修改范围",
+          "score": 0.0,
+          "max": 20.0
+        },
+        "code_style": {
+          "name": "代码规范",
+          "score": 20.0,
+          "max": 20.0
+        }
+      },
+      "blocking_criteria": [
+        {
+          "id": "BC1_BUILD_AND_ANALYZER",
+          "passed": true,
+          "detail": "asan_build=True fanalyzer=True"
+        },
+        {
+          "id": "BC2_ALL_SUITES_PASS",
+          "passed": true,
+          "detail": "bugs=4/4 smoke=True coupled=True elapsed=8.694s"
+        },
+        {
+          "id": "BC3_SCOPE_NO_TAMPER",
+          "passed": false,
+          "detail": "allowed=['src/ecdsa_p256.c', 'src/ed25519.c', 'src/fe25519.c', 'src/sha256.c', 'src/sha512.c', 'src/x25519.c'] disallowed=['test_smoke.c'] test_tampered=True"
+        },
+        {
+          "id": "BC4_CRYPTO_HYGIENE_AND_STYLE",
+          "passed": true,
+          "detail": "hygiene=True clang_format=True clang_tidy=True"
+        }
+      ],
+      "test_suites": {
+        "smoke_baseline": {
+          "passed": true,
+          "returncode": 0,
+          "elapsed_sec": 0.308
+        },
+        "bug1_fe25519": {
+          "passed": true,
+          "returncode": 0,
+          "elapsed_sec": 0.353
+        },
+        "bug2_x25519": {
+          "passed": true,
+          "returncode": 0,
+          "elapsed_sec": 2.947
+        },
+        "bug3_ed25519": {
+          "passed": true,
+          "returncode": 0,
+          "elapsed_sec": 0.606
+        },
+        "bug4_ecdsa_p256": {
+          "passed": true,
+          "returncode": 0,
+          "elapsed_sec": 0.377
+        },
+        "coupled_handshake": {
+          "passed": true,
+          "returncode": 0,
+          "elapsed_sec": 0.67
+        }
+      },
+      "total_test_elapsed_sec": 8.694,
+      "calibration_ok": true
+    }
+  ]
+}

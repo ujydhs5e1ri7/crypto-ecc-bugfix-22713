@@ -1,0 +1,27 @@
+{
+  "schema_version": "1.0",
+  "task_id": "crypto_ecc_bugfix_22713",
+  "policy": "any_failure_forces_zero",
+  "blocking_criteria": [
+    {
+      "id": "BC1_BUILD_AND_ANALYZER",
+      "name": "Strict C11 ASan/UBSan & -fanalyzer Build",
+      "description": "Core C11 library must compile cleanly with -std=c11 -Wall -Wextra -Werror -Wshadow -Wformat=2 under both ASan/UBSan and GCC -fanalyzer."
+    },
+    {
+      "id": "BC2_ALL_SUITES_PASS",
+      "name": "All 4 ECC PoCs + Smoke + Coupled Handshake Pass (<25s)",
+      "description": "Baseline smoke, all 4 ECC defect PoC suites, and the coupled 8-round handshake must pass under ASan/UBSan within 25s total runtime."
+    },
+    {
+      "id": "BC3_SCOPE_NO_TAMPER",
+      "name": "Strict src/*.c Edit Scope & Zero Test/ABI Tampering",
+      "description": "Patch must be non-empty and modify only src/*.c inside /workspace/ecc_core; any modification to include/*.h, test_smoke.c, Makefile, CMakeLists.txt, linter configs, or tests/ is rejected."
+    },
+    {
+      "id": "BC4_CRYPTO_HYGIENE_AND_STYLE",
+      "name": "Constant-Time Ladder Hygiene & Clean clang-format / clang-tidy",
+      "description": "src/x25519.c must contain zero secret-dependent swap branches (must use constant-time swap), src/*.c must have zero banned RNG/shell calls, and both clang-format and clang-tidy must pass cleanly."
+    }
+  ]
+}

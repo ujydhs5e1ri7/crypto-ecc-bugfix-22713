@@ -1,0 +1,20 @@
+HARBOR COMPLIANCE SCAN REPORT
+=============================
+Target: /srv/muse-shared/work/clawhunt-wave2/muse-w2-eds7linm/22713/crypto_ecc_bugfix_22713
+Status: PASS
+Components Scanned: 7
+Blocked License Violations: 0
+Weak Copyleft Warnings: 0
+Unknown / Unresolved Licenses: 0
+Secret / PII Findings: 0
+Suppressed Synthetic PII Matches: 0
+
+[License Violations]
+  None
+
+[Secret & PII Findings]
+  None
+
+[Ecosystem Summary]
+  python: 5
+  repository: 2

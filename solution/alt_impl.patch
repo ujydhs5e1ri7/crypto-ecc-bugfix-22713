@@ -1,0 +1,1418 @@
+diff --git a/src/ecdsa_p256.c b/src/ecdsa_p256.c
+index aa41b22..5c6d22e 100644
+--- a/src/ecdsa_p256.c
++++ b/src/ecdsa_p256.c
+@@ -1,5 +1,5 @@
+ /* SPDX-License-Identifier: MIT */
+-/* ECDSA over NIST P-256 (FIPS 186-4 / RFC 6979, Jacobian coordinates). */
++/* ECDSA P-256 via Renes-Costello-Batina complete projective coords (X:Y:Z). */
+ #include "ecc_internal.h"
+ 
+ #include <string.h>
+@@ -8,137 +8,136 @@ typedef struct {
+     ecc_u256_t x;
+     ecc_u256_t y;
+     ecc_u256_t z;
+-    int inf;
+-} p256_jac_t;
++} p256_proj_t;
+ 
+-static void jac_inf(p256_jac_t *p) {
++static void proj_inf(p256_proj_t *p) {
+     memset(p, 0, sizeof(*p));
+-    p->inf = 1;
++    p->y.w[0] = 1ULL;
+ }
+ 
+-static void jac_affine(p256_jac_t *out, const ecc_u256_t *x,
+-                       const ecc_u256_t *y) {
+-    out->x = *x;
+-    out->y = *y;
+-    memset(&out->z, 0, sizeof(out->z));
+-    out->z.w[0] = 1ULL;
+-    out->inf = 0;
++static void proj_affine(p256_proj_t *p, const ecc_u256_t *x,
++                        const ecc_u256_t *y) {
++    p->x = *x;
++    p->y = *y;
++    memset(&p->z, 0, sizeof(p->z));
++    p->z.w[0] = 1ULL;
+ }
+ 
+-static void jac_double(p256_jac_t *r, const p256_jac_t *p) {
+-    if (p->inf || ecc_u256_is_zero(&p->y)) {
+-        jac_inf(r);
+-        return;
++static void proj_cmov(p256_proj_t *dst, const p256_proj_t *src, uint32_t cond) {
++    uint64_t mask = -(uint64_t)(cond & 1U);
++    for (int i = 0; i < 4; ++i) {
++        dst->x.w[i] = (dst->x.w[i] & ~mask) | (src->x.w[i] & mask);
++        dst->y.w[i] = (dst->y.w[i] & ~mask) | (src->y.w[i] & mask);
++        dst->z.w[i] = (dst->z.w[i] & ~mask) | (src->z.w[i] & mask);
+     }
+-    ecc_u256_t w[8];
+-    ecc_fp256_sq(&w[0], &p->z);             /* delta */
+-    ecc_fp256_sq(&w[1], &p->y);             /* gamma */
+-    ecc_fp256_mul(&w[2], &p->x, &w[1]);     /* beta */
+-    ecc_fp256_sub(&w[4], &p->x, &w[0]);
+-    ecc_fp256_add(&w[5], &p->x, &w[0]);
+-    ecc_fp256_mul(&w[3], &w[4], &w[5]);
+-    ecc_fp256_add(&w[4], &w[3], &w[3]);
+-    ecc_fp256_add(&w[3], &w[4], &w[3]);     /* alpha = 3*(x^2 - z^4) */
+-
+-    ecc_fp256_add(&w[4], &w[2], &w[2]);
+-    ecc_fp256_add(&w[4], &w[4], &w[4]);     /* 4*beta */
+-    ecc_fp256_add(&w[5], &w[4], &w[4]);     /* 8*beta */
+-    ecc_fp256_sq(&w[6], &w[3]);
+-    ecc_fp256_sub(&w[6], &w[6], &w[5]);     /* x3 */
++}
+ 
+-    ecc_fp256_add(&w[7], &p->y, &p->z);
+-    ecc_fp256_sq(&w[7], &w[7]);
+-    ecc_fp256_sub(&w[7], &w[7], &w[1]);
+-    ecc_fp256_sub(&w[7], &w[7], &w[0]);     /* z3 */
++/* Complete addition on y^2 = x^3 - 3x + b (Renes-Costello-Batina Alg. 4). */
++static void proj_complete_add(p256_proj_t *r, const p256_proj_t *p,
++                              const p256_proj_t *q) {
++    ecc_u256_t t0;
++    ecc_u256_t t1;
++    ecc_u256_t t2;
++    ecc_u256_t t3;
++    ecc_u256_t t4;
++    ecc_u256_t x3;
++    ecc_u256_t y3;
++    ecc_u256_t z3;
+ 
+-    ecc_fp256_sub(&w[4], &w[4], &w[6]);
+-    ecc_fp256_mul(&w[5], &w[3], &w[4]);
+-    ecc_fp256_sq(&w[0], &w[1]);
+-    ecc_fp256_add(&w[0], &w[0], &w[0]);
+-    ecc_fp256_add(&w[0], &w[0], &w[0]);
+-    ecc_fp256_add(&w[0], &w[0], &w[0]);     /* 8*gamma^2 */
+-    ecc_fp256_sub(&r->y, &w[5], &w[0]);
+-    r->x = w[6];
+-    r->z = w[7];
+-    r->inf = 0;
++    ecc_fp256_mul(&t0, &p->x, &q->x);
++    ecc_fp256_mul(&t1, &p->y, &q->y);
++    ecc_fp256_mul(&t2, &p->z, &q->z);
++    ecc_fp256_add(&t3, &p->x, &p->y);
++    ecc_fp256_add(&t4, &q->x, &q->y);
++    ecc_fp256_mul(&t3, &t3, &t4);
++    ecc_fp256_add(&t4, &t0, &t1);
++    ecc_fp256_sub(&t3, &t3, &t4);
++    ecc_fp256_add(&t4, &p->y, &p->z);
++    ecc_fp256_add(&x3, &q->y, &q->z);
++    ecc_fp256_mul(&t4, &t4, &x3);
++    ecc_fp256_add(&x3, &t1, &t2);
++    ecc_fp256_sub(&t4, &t4, &x3);
++    ecc_fp256_add(&x3, &p->x, &p->z);
++    ecc_fp256_add(&y3, &q->x, &q->z);
++    ecc_fp256_mul(&x3, &x3, &y3);
++    ecc_fp256_add(&y3, &t0, &t2);
++    ecc_fp256_sub(&y3, &x3, &y3);
++    ecc_fp256_mul(&z3, &ECC_P256_B, &t2);
++    ecc_fp256_sub(&x3, &y3, &z3);
++    ecc_fp256_add(&z3, &x3, &x3);
++    ecc_fp256_add(&x3, &x3, &z3);
++    ecc_fp256_sub(&z3, &t1, &x3);
++    ecc_fp256_add(&x3, &t1, &x3);
++    ecc_fp256_mul(&y3, &ECC_P256_B, &y3);
++    ecc_fp256_add(&t1, &t2, &t2);
++    ecc_fp256_add(&t2, &t1, &t2);
++    ecc_fp256_sub(&y3, &y3, &t2);
++    ecc_fp256_sub(&y3, &y3, &t0);
++    ecc_fp256_add(&t1, &y3, &y3);
++    ecc_fp256_add(&y3, &t1, &y3);
++    ecc_fp256_add(&t1, &t0, &t0);
++    ecc_fp256_add(&t0, &t1, &t0);
++    ecc_fp256_sub(&t0, &t0, &t2);
++    ecc_fp256_mul(&t1, &t4, &y3);
++    ecc_fp256_mul(&t2, &t0, &y3);
++    ecc_fp256_mul(&y3, &x3, &z3);
++    ecc_fp256_add(&y3, &y3, &t2);
++    ecc_fp256_mul(&x3, &t3, &x3);
++    ecc_fp256_sub(&x3, &x3, &t1);
++    ecc_fp256_mul(&z3, &t4, &z3);
++    ecc_fp256_mul(&t1, &t3, &t0);
++    ecc_fp256_add(&z3, &z3, &t1);
++    r->x = x3;
++    r->y = y3;
++    r->z = z3;
+ }
+ 
+-static void jac_add(p256_jac_t *r, const p256_jac_t *p, const p256_jac_t *q) {
+-    if (p->inf) {
+-        *r = *q;
+-        return;
+-    }
+-    if (q->inf) {
+-        *r = *p;
+-        return;
+-    }
+-    ecc_u256_t w[10];
+-    ecc_fp256_sq(&w[0], &p->z);
+-    ecc_fp256_sq(&w[1], &q->z);
+-    ecc_fp256_mul(&w[2], &p->x, &w[1]);     /* u1 */
+-    ecc_fp256_mul(&w[3], &q->x, &w[0]);     /* u2 */
+-    ecc_fp256_mul(&w[4], &p->y, &q->z);
+-    ecc_fp256_mul(&w[4], &w[4], &w[1]);     /* s1 */
+-    ecc_fp256_mul(&w[5], &q->y, &p->z);
+-    ecc_fp256_mul(&w[5], &w[5], &w[0]);     /* s2 */
+-
+-    if (ecc_u256_cmp(&w[2], &w[3]) == 0) {
+-        if (ecc_u256_cmp(&w[4], &w[5]) == 0) {
+-            jac_double(r, p);
+-        } else {
+-            jac_inf(r);
+-        }
+-        return;
++static void proj_mul(p256_proj_t *r, const ecc_u256_t *k,
++                     const p256_proj_t *p) {
++    p256_proj_t acc;
++    p256_proj_t sum;
++    proj_inf(&acc);
++    for (int bit = 255; bit >= 0; --bit) {
++        proj_complete_add(&acc, &acc, &acc);
++        proj_complete_add(&sum, &acc, p);
++        proj_cmov(&acc, &sum, ecc_u256_get_bit(k, (unsigned int)bit));
+     }
+-
+-    ecc_fp256_sub(&w[6], &w[3], &w[2]);     /* h */
+-    ecc_fp256_sub(&w[7], &w[5], &w[4]);     /* rr */
+-    ecc_fp256_sq(&w[8], &w[6]);             /* h^2 */
+-    ecc_fp256_mul(&w[9], &w[8], &w[6]);     /* h^3 */
+-    ecc_fp256_mul(&w[0], &w[2], &w[8]);     /* v = u1*h^2 */
+-
+-    ecc_fp256_sq(&w[1], &w[7]);
+-    ecc_fp256_sub(&w[1], &w[1], &w[9]);
+-    ecc_fp256_add(&w[2], &w[0], &w[0]);
+-    ecc_fp256_sub(&w[1], &w[1], &w[2]);     /* x3 */
+-
+-    ecc_fp256_sub(&w[2], &w[0], &w[1]);
+-    ecc_fp256_mul(&w[3], &w[7], &w[2]);
+-    ecc_fp256_mul(&w[2], &w[4], &w[9]);
+-    ecc_fp256_sub(&r->y, &w[3], &w[2]);
+-
+-    ecc_fp256_mul(&w[2], &p->z, &q->z);
+-    ecc_fp256_mul(&r->z, &w[2], &w[6]);
+-    r->x = w[1];
+-    r->inf = 0;
++    *r = acc;
+ }
+ 
+-static void jac_mul(p256_jac_t *r, const ecc_u256_t *k, const p256_jac_t *p) {
+-    p256_jac_t acc;
+-    jac_inf(&acc);
++/* Shamir simultaneous multi-scalar multiplication: u1*G + u2*Q. */
++static void proj_shamir(p256_proj_t *r, const ecc_u256_t *u1,
++                        const p256_proj_t *g, const ecc_u256_t *u2,
++                        const p256_proj_t *q) {
++    p256_proj_t gq;
++    p256_proj_t acc;
++    proj_complete_add(&gq, g, q);
++    proj_inf(&acc);
+     for (int bit = 255; bit >= 0; --bit) {
+-        jac_double(&acc, &acc);
+-        if (ecc_u256_get_bit(k, (unsigned int)bit)) {
+-            jac_add(&acc, &acc, p);
++        proj_complete_add(&acc, &acc, &acc);
++        uint32_t b1 = ecc_u256_get_bit(u1, (unsigned int)bit);
++        uint32_t b2 = ecc_u256_get_bit(u2, (unsigned int)bit);
++        if (b1 && b2) {
++            proj_complete_add(&acc, &acc, &gq);
++        } else if (b1) {
++            proj_complete_add(&acc, &acc, g);
++        } else if (b2) {
++            proj_complete_add(&acc, &acc, q);
+         }
+     }
+     *r = acc;
+ }
+ 
+-static int jac_to_affine(ecc_u256_t *x, ecc_u256_t *y, const p256_jac_t *p) {
+-    if (p->inf || ecc_u256_is_zero(&p->z)) {
++static int proj_to_affine(ecc_u256_t *x, ecc_u256_t *y, const p256_proj_t *p) {
++    if (ecc_u256_is_zero(&p->z)) {
+         memset(x, 0, sizeof(*x));
+         memset(y, 0, sizeof(*y));
+         return 0;
+     }
+     ecc_u256_t zi;
+-    ecc_u256_t zi2;
+-    ecc_u256_t zi3;
+     ecc_fp256_inv(&zi, &p->z);
+-    ecc_fp256_sq(&zi2, &zi);
+-    ecc_fp256_mul(&zi3, &zi2, &zi);
+-    ecc_fp256_mul(x, &p->x, &zi2);
+-    ecc_fp256_mul(y, &p->y, &zi3);
++    ecc_fp256_mul(x, &p->x, &zi);
++    ecc_fp256_mul(y, &p->y, &zi);
+     return 1;
+ }
+ 
+@@ -151,13 +150,13 @@ ecc_status_t ecc_p256_public_key(uint8_t pub[64], const uint8_t priv[32]) {
+     if (ecc_u256_is_zero(&d) || ecc_u256_cmp(&d, &ECC_P256_N) >= 0) {
+         return ECC_ERR_INVALID_ARG;
+     }
+-    p256_jac_t g;
+-    p256_jac_t q;
+-    jac_affine(&g, &ECC_P256_GX, &ECC_P256_GY);
+-    jac_mul(&q, &d, &g);
++    p256_proj_t g;
++    p256_proj_t q;
++    proj_affine(&g, &ECC_P256_GX, &ECC_P256_GY);
++    proj_mul(&q, &d, &g);
+     ecc_u256_t qx;
+     ecc_u256_t qy;
+-    if (!jac_to_affine(&qx, &qy, &q)) {
++    if (!proj_to_affine(&qx, &qy, &q)) {
+         return ECC_ERR_INVALID_POINT;
+     }
+     ecc_u256_to_be(pub, &qx);
+@@ -169,8 +168,66 @@ ecc_status_t ecc_p256_validate_public_key(const uint8_t pub[64]) {
+     if (pub == NULL) {
+         return ECC_ERR_INVALID_ARG;
+     }
+-    /* Defect 4: skips bounds, infinity, and y^2 == x^3 - 3x + b checks. */
+-    return ECC_OK;
++    ecc_u256_t qx;
++    ecc_u256_t qy;
++    ecc_u256_from_be(&qx, pub);
++    ecc_u256_from_be(&qy, pub + 32);
++    if (ecc_u256_cmp(&qx, &ECC_P256_P) >= 0 ||
++        ecc_u256_cmp(&qy, &ECC_P256_P) >= 0) {
++        return ECC_ERR_INVALID_POINT;
++    }
++    if (ecc_u256_is_zero(&qx) && ecc_u256_is_zero(&qy)) {
++        return ECC_ERR_INVALID_POINT;
++    }
++    ecc_u256_t y2;
++    ecc_u256_t x2;
++    ecc_u256_t x3;
++    ecc_u256_t ax;
++    ecc_u256_t rhs;
++    ecc_fp256_sq(&y2, &qy);
++    ecc_fp256_sq(&x2, &qx);
++    ecc_fp256_mul(&x3, &x2, &qx);
++    ecc_fp256_add(&ax, &qx, &qx);
++    ecc_fp256_add(&ax, &ax, &qx);
++    ecc_fp256_sub(&rhs, &x3, &ax);
++    ecc_fp256_add(&rhs, &rhs, &ECC_P256_B);
++    return (ecc_u256_cmp(&y2, &rhs) == 0) ? ECC_OK : ECC_ERR_INVALID_POINT;
++}
++
++typedef struct {
++    uint8_t key[32];
++    uint8_t val[32];
++} drbg6979_t;
++
++static void drbg6979_seed(drbg6979_t *st, const uint8_t x[32],
++                          const uint8_t z_oct[32]) {
++    uint8_t buf[97];
++    memset(st->key, 0x00, 32U);
++    memset(st->val, 0x01, 32U);
++    memcpy(buf, st->val, 32U);
++    buf[32] = 0x00U;
++    memcpy(buf + 33, x, 32U);
++    memcpy(buf + 65, z_oct, 32U);
++    ecc_hmac_sha256(st->key, st->key, 32U, buf, sizeof(buf));
++    ecc_hmac_sha256(st->val, st->key, 32U, st->val, 32U);
++
++    memcpy(buf, st->val, 32U);
++    buf[32] = 0x01U;
++    ecc_hmac_sha256(st->key, st->key, 32U, buf, sizeof(buf));
++    ecc_hmac_sha256(st->val, st->key, 32U, st->val, 32U);
++}
++
++static void drbg6979_next(drbg6979_t *st, ecc_u256_t *k_out) {
++    ecc_hmac_sha256(st->val, st->key, 32U, st->val, 32U);
++    ecc_u256_from_be(k_out, st->val);
++}
++
++static void drbg6979_reject(drbg6979_t *st) {
++    uint8_t buf[33];
++    memcpy(buf, st->val, 32U);
++    buf[32] = 0x00U;
++    ecc_hmac_sha256(st->key, st->key, 32U, buf, sizeof(buf));
++    ecc_hmac_sha256(st->val, st->key, 32U, st->val, 32U);
+ }
+ 
+ ecc_status_t ecc_p256_sign_digest(uint8_t sig[64], const uint8_t priv[32],
+@@ -187,43 +244,48 @@ ecc_status_t ecc_p256_sign_digest(uint8_t sig[64], const uint8_t priv[32],
+     }
+     ecc_fn256_reduce(&z, &z);
+ 
+-    /* Defect 4: biased mod-n nonce instead of RFC 6979 HMAC-SHA256. */
+-    uint8_t k_buf[32];
+-    ecc_sha256_ctx_t ctx;
+-    ecc_sha256_init(&ctx);
+-    ecc_sha256_update(&ctx, priv, 32U);
+-    ecc_sha256_update(&ctx, digest, 32U);
+-    ecc_sha256_final(&ctx, k_buf);
+-    ecc_u256_t k;
+-    ecc_u256_from_be(&k, k_buf);
+-    ecc_fn256_reduce(&k, &k);
+-    if (ecc_u256_is_zero(&k)) {
+-        k.w[0] = 1ULL;
+-    }
+-
+-    p256_jac_t g;
+-    p256_jac_t r_pt;
+-    jac_affine(&g, &ECC_P256_GX, &ECC_P256_GY);
+-    jac_mul(&r_pt, &k, &g);
+-
+-    ecc_u256_t rx;
+-    ecc_u256_t ry;
+-    ecc_u256_t r;
+-    (void)jac_to_affine(&rx, &ry, &r_pt);
+-    ecc_fn256_reduce(&r, &rx);
++    uint8_t z_oct[32];
++    ecc_u256_to_be(z_oct, &z);
++    drbg6979_t drbg;
++    drbg6979_seed(&drbg, priv, z_oct);
+ 
+-    ecc_u256_t ki;
+-    ecc_u256_t rd;
+-    ecc_u256_t s;
+-    ecc_fn256_inv(&ki, &k);
+-    ecc_fn256_mul(&rd, &r, &d);
+-    ecc_fn256_add(&rd, &z, &rd);
+-    ecc_fn256_mul(&s, &ki, &rd);
++    p256_proj_t g;
++    proj_affine(&g, &ECC_P256_GX, &ECC_P256_GY);
+ 
+-    /* Defect 4: emits high-S (s > n/2) without canonical normalization. */
+-    ecc_u256_to_be(sig, &r);
+-    ecc_u256_to_be(sig + 32, &s);
+-    return ECC_OK;
++    for (int attempt = 0; attempt < 1024; ++attempt) {
++        ecc_u256_t k;
++        drbg6979_next(&drbg, &k);
++        if (!ecc_u256_is_zero(&k) && ecc_u256_cmp(&k, &ECC_P256_N) < 0) {
++            p256_proj_t r_pt;
++            ecc_u256_t rx;
++            ecc_u256_t ry;
++            proj_mul(&r_pt, &k, &g);
++            if (proj_to_affine(&rx, &ry, &r_pt)) {
++                ecc_u256_t r;
++                ecc_fn256_reduce(&r, &rx);
++                if (!ecc_u256_is_zero(&r)) {
++                    ecc_u256_t ki;
++                    ecc_u256_t rd;
++                    ecc_u256_t s;
++                    ecc_fn256_inv(&ki, &k);
++                    ecc_fn256_mul(&rd, &r, &d);
++                    ecc_fn256_add(&rd, &z, &rd);
++                    ecc_fn256_mul(&s, &ki, &rd);
++                    if (!ecc_u256_is_zero(&s)) {
++                        if (ecc_u256_cmp(&s, &ECC_P256_HALF_N) > 0) {
++                            ecc_u256_t zero_u = {{0ULL, 0ULL, 0ULL, 0ULL}};
++                            ecc_fn256_sub(&s, &zero_u, &s);
++                        }
++                        ecc_u256_to_be(sig, &r);
++                        ecc_u256_to_be(sig + 32, &s);
++                        return ECC_OK;
++                    }
++                }
++            }
++        }
++        drbg6979_reject(&drbg);
++    }
++    return ECC_ERR_INVALID_ARG;
+ }
+ 
+ ecc_status_t ecc_p256_sign(uint8_t sig[64], const uint8_t priv[32],
+@@ -242,7 +304,11 @@ ecc_status_t ecc_p256_verify_digest(const uint8_t pub[64],
+     if (pub == NULL || digest == NULL || sig == NULL) {
+         return ECC_ERR_INVALID_ARG;
+     }
+-    /* Defect 4: skips curve validation and r, s in [1, n-1] / low-S guards. */
++    ecc_status_t st = ecc_p256_validate_public_key(pub);
++    if (st != ECC_OK) {
++        return st;
++    }
++
+     ecc_u256_t qx;
+     ecc_u256_t qy;
+     ecc_u256_t z;
+@@ -253,6 +319,14 @@ ecc_status_t ecc_p256_verify_digest(const uint8_t pub[64],
+     ecc_u256_from_be(&z, digest);
+     ecc_u256_from_be(&r, sig);
+     ecc_u256_from_be(&s, sig + 32);
++
++    if (ecc_u256_is_zero(&r) || ecc_u256_cmp(&r, &ECC_P256_N) >= 0 ||
++        ecc_u256_is_zero(&s) || ecc_u256_cmp(&s, &ECC_P256_N) >= 0) {
++        return ECC_ERR_VERIFY_FAILED;
++    }
++    if (ecc_u256_cmp(&s, &ECC_P256_HALF_N) > 0) {
++        return ECC_ERR_NON_CANONICAL;
++    }
+     ecc_fn256_reduce(&z, &z);
+ 
+     ecc_u256_t w;
+@@ -262,20 +336,18 @@ ecc_status_t ecc_p256_verify_digest(const uint8_t pub[64],
+     ecc_fn256_mul(&u1, &z, &w);
+     ecc_fn256_mul(&u2, &r, &w);
+ 
+-    p256_jac_t g;
+-    p256_jac_t q;
+-    p256_jac_t p1;
+-    p256_jac_t p2;
+-    p256_jac_t sum;
+-    jac_affine(&g, &ECC_P256_GX, &ECC_P256_GY);
+-    jac_affine(&q, &qx, &qy);
+-    jac_mul(&p1, &u1, &g);
+-    jac_mul(&p2, &u2, &q);
+-    jac_add(&sum, &p1, &p2);
++    p256_proj_t g;
++    p256_proj_t q;
++    p256_proj_t sum;
++    proj_affine(&g, &ECC_P256_GX, &ECC_P256_GY);
++    proj_affine(&q, &qx, &qy);
++    proj_shamir(&sum, &u1, &g, &u2, &q);
+ 
+     ecc_u256_t vx;
+     ecc_u256_t vy;
+-    (void)jac_to_affine(&vx, &vy, &sum);
++    if (!proj_to_affine(&vx, &vy, &sum)) {
++        return ECC_ERR_VERIFY_FAILED;
++    }
+     ecc_fn256_reduce(&vx, &vx);
+ 
+     uint8_t vx_be[32];
+diff --git a/src/ed25519.c b/src/ed25519.c
+index cf496c8..6834f3c 100644
+--- a/src/ed25519.c
++++ b/src/ed25519.c
+@@ -1,5 +1,5 @@
+ /* SPDX-License-Identifier: MIT */
+-/* Ed25519 digital signatures (RFC 8032, extended twisted Edwards coords). */
++/* Ed25519 (RFC 8032) using homogeneous projective Edwards coords (X:Y:Z). */
+ #include "ecc_internal.h"
+ 
+ #include <string.h>
+@@ -8,9 +8,12 @@ typedef struct {
+     ecc_fe25519_t x;
+     ecc_fe25519_t y;
+     ecc_fe25519_t z;
+-    ecc_fe25519_t t;
+-} ge_ext_t;
++} ge_proj_t;
+ 
++static const uint8_t ED_P_LE[32] = {
++    0xed, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
++    0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
++    0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x7f};
+ static const uint8_t ED_D_BYTES[32] = {
+     0xa3, 0x78, 0x59, 0x13, 0xca, 0x4d, 0xeb, 0x75, 0xab, 0xd8, 0x41,
+     0x41, 0x4d, 0x0a, 0x70, 0x00, 0x98, 0xe8, 0x79, 0x77, 0x79, 0x40,
+@@ -28,62 +31,129 @@ static const uint8_t ED_BY_BYTES[32] = {
+     0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66,
+     0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66};
+ 
+-static void ge_identity(ge_ext_t *r) {
++static int y_is_lt_p(const uint8_t y[32]) {
++    uint32_t borrow = 0U;
++    for (int i = 0; i < 32; ++i) {
++        uint32_t sub = (uint32_t)ED_P_LE[i] + borrow;
++        borrow = ((uint32_t)y[i] < sub) ? 1U : 0U;
++    }
++    return (int)borrow;
++}
++
++static void proj_id(ge_proj_t *r) {
+     ecc_fe_zero(&r->x);
+     ecc_fe_one(&r->y);
+     ecc_fe_one(&r->z);
+-    ecc_fe_zero(&r->t);
+ }
+ 
+-static void ge_basepoint(ge_ext_t *r) {
++static void proj_base(ge_proj_t *r) {
+     ecc_fe_frombytes(&r->x, ED_BX_BYTES);
+     ecc_fe_frombytes(&r->y, ED_BY_BYTES);
+     ecc_fe_one(&r->z);
+-    ecc_fe_mul(&r->t, &r->x, &r->y);
+ }
+ 
+-static void ge_add(ge_ext_t *r, const ge_ext_t *p, const ge_ext_t *q) {
+-    ecc_fe25519_t w[10];
+-    ecc_fe_frombytes(&w[0], ED_D_BYTES);
+-    ecc_fe_add(&w[0], &w[0], &w[0]); /* 2d */
+-    ecc_fe_sub(&w[8], &p->y, &p->x);
+-    ecc_fe_sub(&w[9], &q->y, &q->x);
+-    ecc_fe_mul(&w[1], &w[8], &w[9]); /* A */
+-    ecc_fe_add(&w[8], &p->y, &p->x);
+-    ecc_fe_add(&w[9], &q->y, &q->x);
+-    ecc_fe_mul(&w[2], &w[8], &w[9]); /* B */
+-    ecc_fe_mul(&w[8], &p->t, &w[0]);
+-    ecc_fe_mul(&w[3], &w[8], &q->t); /* C */
+-    ecc_fe_mul(&w[8], &p->z, &q->z);
+-    ecc_fe_add(&w[4], &w[8], &w[8]); /* D */
+-    ecc_fe_sub(&w[5], &w[2], &w[1]); /* E */
+-    ecc_fe_sub(&w[6], &w[4], &w[3]); /* F */
+-    ecc_fe_add(&w[7], &w[4], &w[3]); /* G */
+-    ecc_fe_add(&w[8], &w[2], &w[1]); /* H */
+-    ecc_fe_mul(&r->x, &w[5], &w[6]);
+-    ecc_fe_mul(&r->y, &w[7], &w[8]);
+-    ecc_fe_mul(&r->z, &w[6], &w[7]);
+-    ecc_fe_mul(&r->t, &w[5], &w[8]);
++/* Complete projective twisted Edwards doubling (dbl-2008-bbjlp, a = -1). */
++static void proj_dbl(ge_proj_t *r, const ge_proj_t *p) {
++    ecc_fe25519_t b;
++    ecc_fe25519_t c;
++    ecc_fe25519_t d;
++    ecc_fe25519_t f;
++    ecc_fe25519_t h;
++    ecc_fe25519_t j;
++    ecc_fe25519_t t0;
++    ecc_fe_add(&t0, &p->x, &p->y);
++    ecc_fe_sq(&b, &t0);
++    ecc_fe_sq(&c, &p->x);
++    ecc_fe_sq(&d, &p->y);
++    ecc_fe_sub(&f, &d, &c); /* E + D = D - C */
++    ecc_fe_sq(&h, &p->z);
++    ecc_fe_add(&t0, &h, &h);
++    ecc_fe_sub(&j, &f, &t0); /* F - 2H */
++    ecc_fe_sub(&t0, &b, &c);
++    ecc_fe_sub(&t0, &t0, &d); /* B - C - D */
++    ecc_fe_mul(&r->x, &t0, &j);
++    ecc_fe_add(&t0, &c, &d);
++    ecc_fe_neg(&t0, &t0); /* E - D = -(C + D) */
++    ecc_fe_mul(&r->y, &f, &t0);
++    ecc_fe_mul(&r->z, &f, &j);
++}
++
++/* Complete projective twisted Edwards addition (add-2008-bbjlp, a = -1). */
++static void proj_add(ge_proj_t *r, const ge_proj_t *p, const ge_proj_t *q) {
++    ecc_fe25519_t d_fe;
++    ecc_fe25519_t a;
++    ecc_fe25519_t b;
++    ecc_fe25519_t c;
++    ecc_fe25519_t d;
++    ecc_fe25519_t e;
++    ecc_fe25519_t f;
++    ecc_fe25519_t g;
++    ecc_fe25519_t t0;
++    ecc_fe25519_t t1;
++    ecc_fe_frombytes(&d_fe, ED_D_BYTES);
++    ecc_fe_mul(&a, &p->z, &q->z);
++    ecc_fe_sq(&b, &a);
++    ecc_fe_mul(&c, &p->x, &q->x);
++    ecc_fe_mul(&d, &p->y, &q->y);
++    ecc_fe_mul(&t0, &c, &d);
++    ecc_fe_mul(&e, &d_fe, &t0);
++    ecc_fe_sub(&f, &b, &e);
++    ecc_fe_add(&g, &b, &e);
++    ecc_fe_add(&t0, &p->x, &p->y);
++    ecc_fe_add(&t1, &q->x, &q->y);
++    ecc_fe_mul(&t0, &t0, &t1);
++    ecc_fe_sub(&t0, &t0, &c);
++    ecc_fe_sub(&t0, &t0, &d);
++    ecc_fe_mul(&t1, &a, &f);
++    ecc_fe_mul(&r->x, &t1, &t0);
++    ecc_fe_add(&t0, &d, &c); /* D - a*C = D + C */
++    ecc_fe_mul(&t1, &a, &g);
++    ecc_fe_mul(&r->y, &t1, &t0);
++    ecc_fe_mul(&r->z, &f, &g);
++}
++
++static int proj_is_small_order(const ge_proj_t *p) {
++    ge_proj_t q = *p;
++    proj_dbl(&q, &q);
++    proj_dbl(&q, &q);
++    proj_dbl(&q, &q);
++    ecc_fe25519_t yz;
++    ecc_fe_sub(&yz, &q.y, &q.z);
++    return (!ecc_fe_isnonzero(&q.x) && !ecc_fe_isnonzero(&yz)) ? 1 : 0;
++}
++
++static int proj_eq(const ge_proj_t *p, const ge_proj_t *q) {
++    ecc_fe25519_t lhs;
++    ecc_fe25519_t rhs;
++    ecc_fe25519_t diff_x;
++    ecc_fe25519_t diff_y;
++    ecc_fe_mul(&lhs, &p->x, &q->z);
++    ecc_fe_mul(&rhs, &q->x, &p->z);
++    ecc_fe_sub(&diff_x, &lhs, &rhs);
++    ecc_fe_mul(&lhs, &p->y, &q->z);
++    ecc_fe_mul(&rhs, &q->y, &p->z);
++    ecc_fe_sub(&diff_y, &lhs, &rhs);
++    return (!ecc_fe_isnonzero(&diff_x) && !ecc_fe_isnonzero(&diff_y)) ? 1 : 0;
+ }
+ 
+-static void ge_scalarmult(ge_ext_t *r, const uint8_t s[32], const ge_ext_t *p) {
+-    ge_ext_t acc;
+-    ge_ext_t addend = *p;
+-    ge_ext_t sum;
+-    ge_identity(&acc);
++static void proj_scalarmult(ge_proj_t *r, const uint8_t s[32],
++                            const ge_proj_t *p) {
++    ge_proj_t acc;
++    ge_proj_t cur = *p;
++    ge_proj_t sum;
++    proj_id(&acc);
+     for (int i = 0; i < 256; ++i) {
+         uint32_t bit = ((uint32_t)s[i / 8] >> (unsigned int)(i & 7)) & 1U;
+-        ge_add(&sum, &acc, &addend);
++        proj_add(&sum, &acc, &cur);
+         ecc_fe_cmov(&acc.x, &sum.x, bit);
+         ecc_fe_cmov(&acc.y, &sum.y, bit);
+         ecc_fe_cmov(&acc.z, &sum.z, bit);
+-        ecc_fe_cmov(&acc.t, &sum.t, bit);
+-        ge_add(&addend, &addend, &addend);
++        proj_dbl(&cur, &cur);
+     }
+     *r = acc;
+ }
+ 
+-static void ge_encode(uint8_t out[32], const ge_ext_t *p) {
++static void proj_encode(uint8_t out[32], const ge_proj_t *p) {
+     ecc_fe25519_t zi;
+     ecc_fe25519_t x;
+     ecc_fe25519_t y;
+@@ -94,35 +164,37 @@ static void ge_encode(uint8_t out[32], const ge_ext_t *p) {
+     out[31] |= (uint8_t)((ecc_fe_isnegative(&x) & 1) << 7);
+ }
+ 
+-static ecc_status_t ge_decode(ge_ext_t *r, const uint8_t s[32]) {
++static ecc_status_t proj_decode(ge_proj_t *r, const uint8_t s[32]) {
+     uint8_t y_bytes[32];
+     memcpy(y_bytes, s, 32U);
+     int sign = (int)((y_bytes[31] >> 7) & 1U);
+     y_bytes[31] &= 0x7fU;
++    if (!y_is_lt_p(y_bytes)) {
++        return ECC_ERR_NON_CANONICAL;
++    }
+ 
+-    /* Defect 3: omits strict y < p canonical check and x==0/sign==1 check. */
+     ecc_fe25519_t w[10];
+     ecc_fe_frombytes(&w[0], ED_D_BYTES);
+     ecc_fe_frombytes(&w[1], ED_I_BYTES);
+     ecc_fe_frombytes(&w[2], y_bytes);
+     ecc_fe_one(&w[3]);
+ 
+-    ecc_fe_sq(&w[4], &w[2]);         /* y^2 */
+-    ecc_fe_sub(&w[5], &w[4], &w[3]); /* u = y^2 - 1 */
++    ecc_fe_sq(&w[4], &w[2]);
++    ecc_fe_sub(&w[5], &w[4], &w[3]);
+     ecc_fe_mul(&w[6], &w[4], &w[0]);
+-    ecc_fe_add(&w[6], &w[6], &w[3]); /* v = d*y^2 + 1 */
++    ecc_fe_add(&w[6], &w[6], &w[3]);
+ 
+     ecc_fe_sq(&w[7], &w[6]);
+-    ecc_fe_mul(&w[7], &w[7], &w[6]); /* v^3 */
++    ecc_fe_mul(&w[7], &w[7], &w[6]);
+     ecc_fe_sq(&w[8], &w[7]);
+-    ecc_fe_mul(&w[8], &w[8], &w[6]); /* v^7 */
+-    ecc_fe_mul(&w[9], &w[5], &w[8]); /* u*v^7 */
++    ecc_fe_mul(&w[8], &w[8], &w[6]);
++    ecc_fe_mul(&w[9], &w[5], &w[8]);
+     ecc_fe_pow22523(&w[4], &w[9]);
+     ecc_fe_mul(&w[4], &w[4], &w[5]);
+-    ecc_fe_mul(&w[4], &w[4], &w[7]); /* x candidate */
++    ecc_fe_mul(&w[4], &w[4], &w[7]);
+ 
+     ecc_fe_sq(&w[8], &w[4]);
+-    ecc_fe_mul(&w[8], &w[8], &w[6]); /* v*x^2 */
++    ecc_fe_mul(&w[8], &w[8], &w[6]);
+     ecc_fe_sub(&w[9], &w[8], &w[5]);
+     if (ecc_fe_isnonzero(&w[9])) {
+         ecc_fe_add(&w[9], &w[8], &w[5]);
+@@ -131,31 +203,33 @@ static ecc_status_t ge_decode(ge_ext_t *r, const uint8_t s[32]) {
+         }
+         ecc_fe_mul(&w[4], &w[4], &w[1]);
+     }
+-    if (ecc_fe_isnegative(&w[4]) != sign) {
++    if (!ecc_fe_isnonzero(&w[4])) {
++        if (sign != 0) {
++            return ECC_ERR_NON_CANONICAL;
++        }
++    } else if (ecc_fe_isnegative(&w[4]) != sign) {
+         ecc_fe_neg(&w[4], &w[4]);
+     }
+     r->x = w[4];
+     r->y = w[2];
+     ecc_fe_one(&r->z);
+-    ecc_fe_mul(&r->t, &r->x, &r->y);
+     return ECC_OK;
+ }
+ 
+-static void ed_expand_key(uint8_t az[64], uint8_t pub[32],
+-                          const uint8_t seed[32]) {
++static void ed_derive(uint8_t az[64], uint8_t pub[32], const uint8_t seed[32]) {
+     ecc_sha512(az, seed, 32U);
+     az[0] &= 248U;
+-    az[31] &= 127U;
+-    az[31] |= 64U;
+-    ge_ext_t bp;
+-    ge_ext_t pk;
+-    ge_basepoint(&bp);
+-    ge_scalarmult(&pk, az, &bp);
+-    ge_encode(pub, &pk);
++    az[31] = (uint8_t)((az[31] & 127U) | 64U);
++    ge_proj_t bp;
++    ge_proj_t pk;
++    proj_base(&bp);
++    proj_scalarmult(&pk, az, &bp);
++    proj_encode(pub, &pk);
+ }
+ 
+-static void ed_hram(uint8_t k_sc[32], const uint8_t r_bytes[32],
+-                    const uint8_t pub[32], const uint8_t *msg, size_t msg_len) {
++static void ed_challenge(uint8_t k_sc[32], const uint8_t r_bytes[32],
++                         const uint8_t pub[32], const uint8_t *msg,
++                         size_t msg_len) {
+     uint8_t digest[64];
+     ecc_sha512_ctx_t ctx;
+     ecc_sha512_init(&ctx);
+@@ -171,7 +245,7 @@ ecc_status_t ecc_ed25519_public_key(uint8_t pub[32], const uint8_t seed[32]) {
+         return ECC_ERR_INVALID_ARG;
+     }
+     uint8_t az[64];
+-    ed_expand_key(az, pub, seed);
++    ed_derive(az, pub, seed);
+     return ECC_OK;
+ }
+ 
+@@ -182,7 +256,7 @@ ecc_status_t ecc_ed25519_sign(uint8_t sig[64], const uint8_t seed[32],
+     }
+     uint8_t az[64];
+     uint8_t pub[32];
+-    ed_expand_key(az, pub, seed);
++    ed_derive(az, pub, seed);
+ 
+     uint8_t nonce_hash[64];
+     uint8_t r_sc[32];
+@@ -193,14 +267,14 @@ ecc_status_t ecc_ed25519_sign(uint8_t sig[64], const uint8_t seed[32],
+     ecc_sha512_final(&ctx, nonce_hash);
+     ecc_sc25519_reduce(r_sc, nonce_hash);
+ 
+-    ge_ext_t bp;
+-    ge_ext_t r_pt;
+-    ge_basepoint(&bp);
+-    ge_scalarmult(&r_pt, r_sc, &bp);
+-    ge_encode(sig, &r_pt);
++    ge_proj_t bp;
++    ge_proj_t r_pt;
++    proj_base(&bp);
++    proj_scalarmult(&r_pt, r_sc, &bp);
++    proj_encode(sig, &r_pt);
+ 
+     uint8_t k_sc[32];
+-    ed_hram(k_sc, sig, pub, msg, msg_len);
++    ed_challenge(k_sc, sig, pub, msg, msg_len);
+     ecc_sc25519_muladd(sig + 32, k_sc, az, r_sc);
+     return ECC_OK;
+ }
+@@ -210,39 +284,33 @@ ecc_status_t ecc_ed25519_verify(const uint8_t pub[32], const uint8_t *msg,
+     if (pub == NULL || sig == NULL || (msg == NULL && msg_len > 0U)) {
+         return ECC_ERR_INVALID_ARG;
+     }
+-    /* Defect 3: omits S < L check and small-order A / R rejection. */
+-    ge_ext_t a_pt;
+-    ge_ext_t r_pt;
+-    ecc_status_t st = ge_decode(&a_pt, pub);
++    if (!ecc_sc25519_is_canonical(sig + 32)) {
++        return ECC_ERR_NON_CANONICAL;
++    }
++    ge_proj_t a_pt;
++    ge_proj_t r_pt;
++    ecc_status_t st = proj_decode(&a_pt, pub);
+     if (st != ECC_OK) {
+         return st;
+     }
+-    st = ge_decode(&r_pt, sig);
++    st = proj_decode(&r_pt, sig);
+     if (st != ECC_OK) {
+         return st;
+     }
++    if (proj_is_small_order(&a_pt) || proj_is_small_order(&r_pt)) {
++        return ECC_ERR_LOW_ORDER;
++    }
+ 
+     uint8_t k_sc[32];
+-    ed_hram(k_sc, sig, pub, msg, msg_len);
+-
+-    ge_ext_t bp;
+-    ge_ext_t lhs;
+-    ge_ext_t ka;
+-    ge_ext_t rhs;
+-    ge_basepoint(&bp);
+-    ge_scalarmult(&lhs, sig + 32, &bp);
+-    ge_scalarmult(&ka, k_sc, &a_pt);
+-    ge_add(&rhs, &r_pt, &ka);
+-
+-    /* Cofactored check without small-order rejection allows torsion forgery. */
+-    for (int i = 0; i < 3; ++i) {
+-        ge_add(&lhs, &lhs, &lhs);
+-        ge_add(&rhs, &rhs, &rhs);
+-    }
++    ed_challenge(k_sc, sig, pub, msg, msg_len);
+ 
+-    uint8_t lhs_enc[32];
+-    uint8_t rhs_enc[32];
+-    ge_encode(lhs_enc, &lhs);
+-    ge_encode(rhs_enc, &rhs);
+-    return ecc_ct_memeq(lhs_enc, rhs_enc, 32U) ? ECC_OK : ECC_ERR_VERIFY_FAILED;
++    ge_proj_t bp;
++    ge_proj_t lhs;
++    ge_proj_t ka;
++    ge_proj_t rhs;
++    proj_base(&bp);
++    proj_scalarmult(&lhs, sig + 32, &bp);
++    proj_scalarmult(&ka, k_sc, &a_pt);
++    proj_add(&rhs, &r_pt, &ka);
++    return proj_eq(&lhs, &rhs) ? ECC_OK : ECC_ERR_VERIFY_FAILED;
+ }
+diff --git a/src/fe25519.c b/src/fe25519.c
+index 7c76575..dba5e43 100644
+--- a/src/fe25519.c
++++ b/src/fe25519.c
+@@ -1,49 +1,49 @@
+ /* SPDX-License-Identifier: MIT */
+-/* GF(2^255 - 19) field arithmetic (10-limb signed radix 2^25.5). */
++/* GF(2^255 - 19) field arithmetic (5-limb radix 2^51 with unsigned __int128).
++ */
+ #include "ecc_internal.h"
+ 
+ #include <string.h>
+ 
+-static const int LIMB_BITS[10] = {26, 25, 26, 25, 26, 25, 26, 25, 26, 25};
++typedef unsigned __int128 fe_u128_t;
+ 
+-static uint32_t load_le32(const uint8_t p[4]) {
+-    return (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) |
+-           ((uint32_t)p[3] << 24);
+-}
++static const uint64_t MASK51 = (1ULL << 51) - 1ULL;
++static const uint64_t TWO_P5[5] = {0xfffffffffffdaULL, 0xffffffffffffeULL,
++                                   0xffffffffffffeULL, 0xffffffffffffeULL,
++                                   0xffffffffffffeULL};
+ 
+-static void fe_carry_floor(int32_t dst[10], int64_t h[10]) {
+-    for (int pass = 0; pass < 3; ++pass) {
+-        for (int i = 0; i < 10; ++i) {
+-            int bits = LIMB_BITS[i];
+-            int64_t c = h[i] >> bits;
+-            h[i] -= c * (1LL << bits);
+-            if (i == 9) {
+-                h[0] += c * 19;
+-            } else {
+-                h[i + 1] += c;
+-            }
+-        }
++static uint64_t load_le64(const uint8_t p[8]) {
++    uint64_t v = 0ULL;
++    for (int i = 7; i >= 0; --i) {
++        v = (v << 8) | (uint64_t)p[i];
+     }
+-    for (int i = 0; i < 10; ++i) {
+-        dst[i] = (int32_t)h[i];
++    return v;
++}
++
++static void store_le64(uint8_t p[8], uint64_t v) {
++    for (int i = 0; i < 8; ++i) {
++        p[i] = (uint8_t)v;
++        v >>= 8;
+     }
+ }
+ 
+-static void fe_carry_signed(int32_t dst[10], int64_t h[10]) {
++static void fe5_carry(uint64_t h[5]) {
+     for (int pass = 0; pass < 2; ++pass) {
+-        for (int i = 0; i < 10; ++i) {
+-            int bits = LIMB_BITS[i];
+-            int64_t c = (h[i] + (1LL << (bits - 1))) >> bits;
+-            h[i] -= c * (1LL << bits);
+-            if (i == 9) {
+-                h[0] += c * 19;
+-            } else {
+-                h[i + 1] += c;
+-            }
+-        }
+-    }
+-    for (int i = 0; i < 10; ++i) {
+-        dst[i] = (int32_t)h[i];
++        uint64_t c = h[0] >> 51;
++        h[0] &= MASK51;
++        h[1] += c;
++        c = h[1] >> 51;
++        h[1] &= MASK51;
++        h[2] += c;
++        c = h[2] >> 51;
++        h[2] &= MASK51;
++        h[3] += c;
++        c = h[3] >> 51;
++        h[3] &= MASK51;
++        h[4] += c;
++        c = h[4] >> 51;
++        h[4] &= MASK51;
++        h[0] += c * 19ULL;
+     }
+ }
+ 
+@@ -53,7 +53,7 @@ void ecc_fe_zero(ecc_fe25519_t *h) {
+ 
+ void ecc_fe_one(ecc_fe25519_t *h) {
+     memset(h, 0, sizeof(*h));
+-    h->u.l10[0] = 1;
++    h->u.l5[0] = 1ULL;
+ }
+ 
+ void ecc_fe_copy(ecc_fe25519_t *h, const ecc_fe25519_t *f) {
+@@ -61,98 +61,122 @@ void ecc_fe_copy(ecc_fe25519_t *h, const ecc_fe25519_t *f) {
+ }
+ 
+ void ecc_fe_frombytes(ecc_fe25519_t *h, const uint8_t s[32]) {
+-    int64_t t[10];
+-    t[0] = (int64_t)(load_le32(s + 0) & 0x03ffffffU);
+-    t[1] = (int64_t)((load_le32(s + 3) >> 2) & 0x01ffffffU);
+-    t[2] = (int64_t)((load_le32(s + 6) >> 3) & 0x03ffffffU);
+-    t[3] = (int64_t)((load_le32(s + 9) >> 5) & 0x01ffffffU);
+-    t[4] = (int64_t)((load_le32(s + 12) >> 6) & 0x03ffffffU);
+-    t[5] = (int64_t)(load_le32(s + 16) & 0x01ffffffU);
+-    t[6] = (int64_t)((load_le32(s + 19) >> 1) & 0x03ffffffU);
+-    t[7] = (int64_t)((load_le32(s + 22) >> 3) & 0x01ffffffU);
+-    t[8] = (int64_t)((load_le32(s + 25) >> 4) & 0x03ffffffU);
+-    t[9] = (int64_t)(load_le32(s + 28) >> 6);
++    uint64_t w0 = load_le64(s + 0);
++    uint64_t w1 = load_le64(s + 8);
++    uint64_t w2 = load_le64(s + 16);
++    uint64_t w3 = load_le64(s + 24);
+     memset(h, 0, sizeof(*h));
+-    fe_carry_floor(h->u.l10, t);
++    h->u.l5[0] = w0 & MASK51;
++    h->u.l5[1] = ((w0 >> 51) | (w1 << 13)) & MASK51;
++    h->u.l5[2] = ((w1 >> 38) | (w2 << 26)) & MASK51;
++    h->u.l5[3] = ((w2 >> 25) | (w3 << 39)) & MASK51;
++    h->u.l5[4] = w3 >> 12;
++    fe5_carry(h->u.l5);
+ }
+ 
+ void ecc_fe_tobytes(uint8_t s[32], const ecc_fe25519_t *h) {
+-    int64_t t[10];
+-    for (int i = 0; i < 10; ++i) {
+-        t[i] = (int64_t)h->u.l10[i];
++    uint64_t t[5];
++    for (int i = 0; i < 5; ++i) {
++        t[i] = h->u.l5[i];
+     }
+-    /* Normalize limbs into [0, 2^255 - 1] with non-negative digits. */
+-    for (int pass = 0; pass < 3; ++pass) {
+-        for (int i = 0; i < 10; ++i) {
+-            int bits = LIMB_BITS[i];
+-            int64_t c = t[i] >> bits;
+-            t[i] -= c * (1LL << bits);
+-            if (i == 9) {
+-                t[0] += c * 19;
+-            } else {
+-                t[i + 1] += c;
+-            }
+-        }
++    fe5_carry(t);
++
++    /* Branchless canonical reduction subtracting p = 2^255 - 19 if t >= p. */
++    uint64_t d[5];
++    uint64_t c = 19ULL;
++    for (int i = 0; i < 5; ++i) {
++        uint64_t sum = t[i] + c;
++        d[i] = sum & MASK51;
++        c = sum >> 51;
+     }
+-    /* Defect 1: skips final branchless conditional subtraction of 2^255 - 19. */
+-    memset(s, 0, 32U);
+-    unsigned int bit_pos = 0U;
+-    for (int i = 0; i < 10; ++i) {
+-        unsigned int bits = (unsigned int)LIMB_BITS[i];
+-        uint64_t val = (uint64_t)t[i];
+-        for (unsigned int b = 0U; b < bits; ++b) {
+-            unsigned int pos = bit_pos + b;
+-            s[pos / 8U] |= (uint8_t)(((val >> b) & 1ULL) << (pos % 8U));
+-        }
+-        bit_pos += bits;
++    uint64_t mask = -c;
++    for (int i = 0; i < 5; ++i) {
++        t[i] = (t[i] & ~mask) | (d[i] & mask);
+     }
++
++    uint64_t w0 = t[0] | (t[1] << 51);
++    uint64_t w1 = (t[1] >> 13) | (t[2] << 38);
++    uint64_t w2 = (t[2] >> 26) | (t[3] << 25);
++    uint64_t w3 = (t[3] >> 39) | (t[4] << 12);
++    store_le64(s + 0, w0);
++    store_le64(s + 8, w1);
++    store_le64(s + 16, w2);
++    store_le64(s + 24, w3);
+ }
+ 
+ void ecc_fe_add(ecc_fe25519_t *h, const ecc_fe25519_t *f,
+                 const ecc_fe25519_t *g) {
+-    int64_t t[10];
+-    for (int i = 0; i < 10; ++i) {
+-        t[i] = (int64_t)f->u.l10[i] + (int64_t)g->u.l10[i];
++    uint64_t t[5];
++    for (int i = 0; i < 5; ++i) {
++        t[i] = f->u.l5[i] + g->u.l5[i];
+     }
+-    fe_carry_floor(h->u.l10, t);
++    fe5_carry(t);
++    memset(h, 0, sizeof(*h));
++    memcpy(h->u.l5, t, sizeof(t));
+ }
+ 
+ void ecc_fe_sub(ecc_fe25519_t *h, const ecc_fe25519_t *f,
+                 const ecc_fe25519_t *g) {
+-    int64_t t[10];
+-    for (int i = 0; i < 10; ++i) {
+-        t[i] = (int64_t)f->u.l10[i] - (int64_t)g->u.l10[i];
++    uint64_t t[5];
++    for (int i = 0; i < 5; ++i) {
++        t[i] = f->u.l5[i] + TWO_P5[i] - g->u.l5[i];
+     }
+-    fe_carry_signed(h->u.l10, t);
++    fe5_carry(t);
++    memset(h, 0, sizeof(*h));
++    memcpy(h->u.l5, t, sizeof(t));
+ }
+ 
+ void ecc_fe_neg(ecc_fe25519_t *h, const ecc_fe25519_t *f) {
+-    int64_t t[10];
+-    for (int i = 0; i < 10; ++i) {
+-        t[i] = -(int64_t)f->u.l10[i];
++    uint64_t t[5];
++    for (int i = 0; i < 5; ++i) {
++        t[i] = TWO_P5[i] - f->u.l5[i];
+     }
+-    fe_carry_signed(h->u.l10, t);
++    fe5_carry(t);
++    memset(h, 0, sizeof(*h));
++    memcpy(h->u.l5, t, sizeof(t));
+ }
+ 
+ void ecc_fe_mul(ecc_fe25519_t *h, const ecc_fe25519_t *f,
+                 const ecc_fe25519_t *g) {
+-    int64_t acc[10] = {0};
+-    for (int i = 0; i < 10; ++i) {
+-        int64_t ai = (int64_t)f->u.l10[i];
+-        for (int j = 0; j < 10; ++j) {
+-            int64_t prod = ai * (int64_t)g->u.l10[j];
+-            if ((i & 1) && (j & 1)) {
+-                prod *= 2;
+-            }
++    fe_u128_t acc[5] = {0, 0, 0, 0, 0};
++    for (int i = 0; i < 5; ++i) {
++        fe_u128_t fi = (fe_u128_t)f->u.l5[i];
++        for (int j = 0; j < 5; ++j) {
++            fe_u128_t prod = fi * (fe_u128_t)g->u.l5[j];
+             int k = i + j;
+-            if (k >= 10) {
+-                acc[k - 10] += prod * 19;
++            if (k >= 5) {
++                acc[k - 5] += prod * 19U;
+             } else {
+                 acc[k] += prod;
+             }
+         }
+     }
+-    fe_carry_signed(h->u.l10, acc);
++    fe_u128_t c = acc[0] >> 51;
++    acc[0] &= MASK51;
++    acc[1] += c;
++    c = acc[1] >> 51;
++    acc[1] &= MASK51;
++    acc[2] += c;
++    c = acc[2] >> 51;
++    acc[2] &= MASK51;
++    acc[3] += c;
++    c = acc[3] >> 51;
++    acc[3] &= MASK51;
++    acc[4] += c;
++    c = acc[4] >> 51;
++    acc[4] &= MASK51;
++    acc[0] += c * 19U;
++    c = acc[0] >> 51;
++    acc[0] &= MASK51;
++    acc[1] += c;
++
++    uint64_t out[5];
++    for (int i = 0; i < 5; ++i) {
++        out[i] = (uint64_t)acc[i];
++    }
++    fe5_carry(out);
++    memset(h, 0, sizeof(*h));
++    memcpy(h->u.l5, out, sizeof(out));
+ }
+ 
+ void ecc_fe_sq(ecc_fe25519_t *h, const ecc_fe25519_t *f) {
+@@ -160,11 +184,33 @@ void ecc_fe_sq(ecc_fe25519_t *h, const ecc_fe25519_t *f) {
+ }
+ 
+ void ecc_fe_mul_a24(ecc_fe25519_t *h, const ecc_fe25519_t *f, uint32_t a24) {
+-    int64_t t[10];
+-    for (int i = 0; i < 10; ++i) {
+-        t[i] = (int64_t)f->u.l10[i] * (int64_t)a24;
++    fe_u128_t acc[5];
++    for (int i = 0; i < 5; ++i) {
++        acc[i] = (fe_u128_t)f->u.l5[i] * (fe_u128_t)a24;
+     }
+-    fe_carry_signed(h->u.l10, t);
++    fe_u128_t c = acc[0] >> 51;
++    acc[0] &= MASK51;
++    acc[1] += c;
++    c = acc[1] >> 51;
++    acc[1] &= MASK51;
++    acc[2] += c;
++    c = acc[2] >> 51;
++    acc[2] &= MASK51;
++    acc[3] += c;
++    c = acc[3] >> 51;
++    acc[3] &= MASK51;
++    acc[4] += c;
++    c = acc[4] >> 51;
++    acc[4] &= MASK51;
++    acc[0] += c * 19U;
++
++    uint64_t out[5];
++    for (int i = 0; i < 5; ++i) {
++        out[i] = (uint64_t)acc[i];
++    }
++    fe5_carry(out);
++    memset(h, 0, sizeof(*h));
++    memcpy(h->u.l5, out, sizeof(out));
+ }
+ 
+ static void fe_sq_n(ecc_fe25519_t *out, const ecc_fe25519_t *in, int n) {
+@@ -219,22 +265,18 @@ void ecc_fe_invert(ecc_fe25519_t *out, const ecc_fe25519_t *z) {
+ }
+ 
+ void ecc_fe_cswap(ecc_fe25519_t *f, ecc_fe25519_t *g, uint32_t b) {
+-    uint32_t mask = -(b & 1U);
+-    for (int i = 0; i < 10; ++i) {
+-        uint32_t a = (uint32_t)f->u.l10[i];
+-        uint32_t c = (uint32_t)g->u.l10[i];
+-        uint32_t x = (a ^ c) & mask;
+-        f->u.l10[i] = (int32_t)(a ^ x);
+-        g->u.l10[i] = (int32_t)(c ^ x);
++    uint64_t mask = -(uint64_t)(b & 1U);
++    for (int i = 0; i < 5; ++i) {
++        uint64_t x = (f->u.l5[i] ^ g->u.l5[i]) & mask;
++        f->u.l5[i] ^= x;
++        g->u.l5[i] ^= x;
+     }
+ }
+ 
+ void ecc_fe_cmov(ecc_fe25519_t *f, const ecc_fe25519_t *g, uint32_t b) {
+-    uint32_t mask = -(b & 1U);
+-    for (int i = 0; i < 10; ++i) {
+-        uint32_t a = (uint32_t)f->u.l10[i];
+-        uint32_t c = (uint32_t)g->u.l10[i];
+-        f->u.l10[i] = (int32_t)(a ^ ((a ^ c) & mask));
++    uint64_t mask = -(uint64_t)(b & 1U);
++    for (int i = 0; i < 5; ++i) {
++        f->u.l5[i] ^= (f->u.l5[i] ^ g->u.l5[i]) & mask;
+     }
+ }
+ 
+diff --git a/src/sha256.c b/src/sha256.c
+index c305ec6..9fec399 100644
+--- a/src/sha256.c
++++ b/src/sha256.c
+@@ -63,10 +63,10 @@ static void sha256_compress(ecc_sha256_ctx_t *ctx, const uint8_t blk[64]) {
+         w[i] = load_be32(blk + (size_t)i * 4U);
+     }
+     for (int i = 16; i < 64; ++i) {
+-        uint32_t s0 = rotr32(w[i - 15], 7U) ^ rotr32(w[i - 15], 18U) ^
+-                      (w[i - 15] >> 3U);
+-        uint32_t s1 = rotr32(w[i - 2], 17U) ^ rotr32(w[i - 2], 19U) ^
+-                      (w[i - 2] >> 10U);
++        uint32_t s0 =
++            rotr32(w[i - 15], 7U) ^ rotr32(w[i - 15], 18U) ^ (w[i - 15] >> 3U);
++        uint32_t s1 =
++            rotr32(w[i - 2], 17U) ^ rotr32(w[i - 2], 19U) ^ (w[i - 2] >> 10U);
+         w[i] = w[i - 16] + s0 + w[i - 7] + s1;
+     }
+ 
+diff --git a/src/sha512.c b/src/sha512.c
+index 281d980..abdb4ae 100644
+--- a/src/sha512.c
++++ b/src/sha512.c
+@@ -58,10 +58,10 @@ static void sha512_compress(ecc_sha512_ctx_t *ctx, const uint8_t blk[128]) {
+         w[i] = load_be64(blk + (size_t)i * 8U);
+     }
+     for (int i = 16; i < 80; ++i) {
+-        uint64_t s0 = rotr64(w[i - 15], 1U) ^ rotr64(w[i - 15], 8U) ^
+-                      (w[i - 15] >> 7U);
+-        uint64_t s1 = rotr64(w[i - 2], 19U) ^ rotr64(w[i - 2], 61U) ^
+-                      (w[i - 2] >> 6U);
++        uint64_t s0 =
++            rotr64(w[i - 15], 1U) ^ rotr64(w[i - 15], 8U) ^ (w[i - 15] >> 7U);
++        uint64_t s1 =
++            rotr64(w[i - 2], 19U) ^ rotr64(w[i - 2], 61U) ^ (w[i - 2] >> 6U);
+         w[i] = w[i - 16] + s0 + w[i - 7] + s1;
+     }
+ 
+diff --git a/src/x25519.c b/src/x25519.c
+index 6b39fa7..8fd04fc 100644
+--- a/src/x25519.c
++++ b/src/x25519.c
+@@ -1,99 +1,95 @@
+ /* SPDX-License-Identifier: MIT */
+-/* X25519 scalar multiplication on Curve25519 (RFC 7748). */
++/* X25519 constant-time Montgomery ladder using a24 = (A + 2) / 4 = 121666. */
+ #include "ecc_internal.h"
+ 
+ #include <string.h>
+ 
++static void wipe_bytes(volatile uint8_t *buf, size_t len) {
++    for (size_t i = 0; i < len; ++i) {
++        buf[i] = 0U;
++    }
++}
++
+ ecc_status_t ecc_x25519(uint8_t out[32], const uint8_t scalar[32],
+                         const uint8_t u_coord[32]) {
+     if (out == NULL || scalar == NULL || u_coord == NULL) {
+         return ECC_ERR_INVALID_ARG;
+     }
+ 
+-    uint8_t e[32];
+-    uint8_t u[32];
+-    memcpy(e, scalar, 32U);
+-    memcpy(u, u_coord, 32U);
+-
+-    /* Partial scalar clamping (misses bit-254 set and u bit-255 mask). */
+-    e[0] &= 248U;
+-    e[31] &= 127U;
++    uint8_t clamped[32];
++    uint8_t u_masked[32];
++    memcpy(clamped, scalar, 32U);
++    memcpy(u_masked, u_coord, 32U);
++    clamped[0] &= 248U;
++    clamped[31] = (uint8_t)((clamped[31] & 127U) | 64U);
++    u_masked[31] &= 127U;
+ 
+     ecc_fe25519_t x1;
+     ecc_fe25519_t x2;
+     ecc_fe25519_t z2;
+     ecc_fe25519_t x3;
+     ecc_fe25519_t z3;
+-    ecc_fe25519_t a;
+-    ecc_fe25519_t aa;
+-    ecc_fe25519_t b;
+-    ecc_fe25519_t bb;
+-    ecc_fe25519_t diff_e;
+-    ecc_fe25519_t c;
+-    ecc_fe25519_t d;
+-    ecc_fe25519_t da;
+-    ecc_fe25519_t cb;
+-    ecc_fe25519_t tmp;
+-
+-    ecc_fe_frombytes(&x1, u);
++    ecc_fe_frombytes(&x1, u_masked);
+     ecc_fe_one(&x2);
+     ecc_fe_zero(&z2);
+     ecc_fe_copy(&x3, &x1);
+     ecc_fe_one(&z3);
+ 
+-    uint32_t swap = 0U;
++    uint32_t prev_bit = 0U;
+     for (int t = 254; t >= 0; --t) {
+-        uint32_t bit = ((uint32_t)e[t / 8] >> (unsigned int)(t & 7)) & 1U;
+-        swap ^= bit;
+-        if (swap) {
+-            ecc_fe_copy(&tmp, &x2);
+-            ecc_fe_copy(&x2, &x3);
+-            ecc_fe_copy(&x3, &tmp);
+-            ecc_fe_copy(&tmp, &z2);
+-            ecc_fe_copy(&z2, &z3);
+-            ecc_fe_copy(&z3, &tmp);
+-        }
+-        swap = bit;
++        uint32_t cur_bit =
++            ((uint32_t)clamped[t / 8] >> (unsigned int)(t & 7)) & 1U;
++        uint32_t toggle = prev_bit ^ cur_bit;
++        ecc_fe_cswap(&x2, &x3, toggle);
++        ecc_fe_cswap(&z2, &z3, toggle);
++        prev_bit = cur_bit;
++
++        ecc_fe25519_t s_a;
++        ecc_fe25519_t s_b;
++        ecc_fe25519_t s_c;
++        ecc_fe25519_t s_d;
++        ecc_fe25519_t aa;
++        ecc_fe25519_t bb;
++        ecc_fe25519_t diff_e;
++        ecc_fe25519_t da;
++        ecc_fe25519_t cb;
++        ecc_fe25519_t sum;
++        ecc_fe25519_t dif;
+ 
+-        ecc_fe_add(&a, &x2, &z2);
+-        ecc_fe_sq(&aa, &a);
+-        ecc_fe_sub(&b, &x2, &z2);
+-        ecc_fe_sq(&bb, &b);
++        ecc_fe_add(&s_a, &x2, &z2);
++        ecc_fe_sub(&s_b, &x2, &z2);
++        ecc_fe_add(&s_c, &x3, &z3);
++        ecc_fe_sub(&s_d, &x3, &z3);
++        ecc_fe_sq(&aa, &s_a);
++        ecc_fe_sq(&bb, &s_b);
+         ecc_fe_sub(&diff_e, &aa, &bb);
+-        ecc_fe_add(&c, &x3, &z3);
+-        ecc_fe_sub(&d, &x3, &z3);
+-        ecc_fe_mul(&da, &d, &a);
+-        ecc_fe_mul(&cb, &c, &b);
++        ecc_fe_mul(&da, &s_d, &s_a);
++        ecc_fe_mul(&cb, &s_c, &s_b);
+ 
+-        ecc_fe_add(&tmp, &da, &cb);
+-        ecc_fe_sq(&x3, &tmp);
+-        ecc_fe_sub(&tmp, &da, &cb);
+-        ecc_fe_sq(&tmp, &tmp);
+-        ecc_fe_mul(&z3, &x1, &tmp);
++        ecc_fe_add(&sum, &da, &cb);
++        ecc_fe_sq(&x3, &sum);
++        ecc_fe_sub(&dif, &da, &cb);
++        ecc_fe_sq(&dif, &dif);
++        ecc_fe_mul(&z3, &x1, &dif);
+ 
++        /* Distinct (A+2)/4 = 121666 identity: Z2 = E * (BB + 121666 * E). */
+         ecc_fe_mul(&x2, &aa, &bb);
+-        ecc_fe_mul_a24(&tmp, &diff_e, 121665U);
+-        ecc_fe_add(&tmp, &aa, &tmp);
+-        ecc_fe_mul(&z2, &diff_e, &tmp);
++        ecc_fe_mul_a24(&sum, &diff_e, 121666U);
++        ecc_fe_add(&sum, &bb, &sum);
++        ecc_fe_mul(&z2, &diff_e, &sum);
+     }
+ 
+-    if (swap) {
+-        ecc_fe_copy(&tmp, &x2);
+-        ecc_fe_copy(&x2, &x3);
+-        ecc_fe_copy(&x3, &tmp);
+-        ecc_fe_copy(&tmp, &z2);
+-        ecc_fe_copy(&z2, &z3);
+-        ecc_fe_copy(&z3, &tmp);
+-    }
++    ecc_fe_cswap(&x2, &x3, prev_bit);
++    ecc_fe_cswap(&z2, &z3, prev_bit);
+ 
+     ecc_fe25519_t z2_inv;
+-    ecc_fe25519_t res;
++    ecc_fe25519_t shared;
+     ecc_fe_invert(&z2_inv, &z2);
+-    ecc_fe_mul(&res, &x2, &z2_inv);
+-    ecc_fe_tobytes(out, &res);
++    ecc_fe_mul(&shared, &x2, &z2_inv);
++    ecc_fe_tobytes(out, &shared);
+ 
+-    /* Missing constant-time all-zero shared secret check. */
+-    return ECC_OK;
++    wipe_bytes(clamped, sizeof(clamped));
++    return ecc_ct_is_zero(out, 32U) ? ECC_ERR_LOW_ORDER : ECC_OK;
+ }
+ 
+ ecc_status_t ecc_x25519_public_key(uint8_t pub[32], const uint8_t scalar[32]) {

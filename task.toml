@@ -1,0 +1,34 @@
+version = "1.0"
+
+[task]
+id = "crypto_ecc_bugfix_22713"
+name = "crypto_ecc_bugfix_22713"
+track = "B6"
+category = "cryptography-bugfix"
+difficulty = "expert"
+language = "c"
+seed = 422713
+author = "CairnBuild"
+license = "MIT"
+
+[environment]
+dockerfile = "Dockerfile"
+workdir = "/workspace/ecc_core"
+cpus = 2
+memory_mb = 2048
+network = "none"
+build_timeout_sec = 60
+
+[verifier]
+command = "pytest -o cache_dir=/tmp/pytest_cache -v /tests/test_harness.py"
+timeout_sec = 25
+
+[solution]
+script = "solution/solve.sh"
+reference_patch = "solution/reference.patch"
+alt_impl_patch = "solution/alt_impl.patch"
+
+[rubric]
+config = "rubric/rubric.json"
+blocking = "rubric/blocking_criteria.json"
+evaluator = "rubric/evaluate.py"

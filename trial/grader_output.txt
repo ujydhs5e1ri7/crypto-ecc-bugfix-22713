@@ -1,0 +1,48 @@
+--- make format-check ---
+clang-format --dry-run --Werror src/sha256.c src/sha512.c src/fe25519.c src/sc25519.c src/x25519.c src/ed25519.c src/p256_math.c src/ecdsa_p256.c include/ecc_core.h include/ecc_internal.h test_smoke.c
+format-check: CLEAN
+--- make tidy ---
+clang-tidy src/sha256.c src/sha512.c src/fe25519.c src/sc25519.c src/x25519.c src/ed25519.c src/p256_math.c src/ecdsa_p256.c -- -std=c11 -DECC_BUILD_SEED=422713ULL -Iinclude
+329 warnings generated.
+658 warnings generated.
+987 warnings generated.
+1316 warnings generated.
+1645 warnings generated.
+1974 warnings generated.
+2238 warnings generated.
+2567 warnings generated.
+Suppressed 2567 warnings (2567 in non-user code).
+Use -header-filter=.* to display errors from all non-system headers. Use -system-headers to display errors from system headers as well.
+clang-tidy: CLEAN
+--- make analyzer ---
+make ANALYZER=1 lib
+make[1]: Entering directory '/workspace/ecc_core'
+cc -std=c11 -Wall -Wextra -Werror -Wshadow -Wformat=2 -DECC_BUILD_SEED=422713ULL -Iinclude -O2 -g -fanalyzer -c src/sha256.c -o build/analyzer/sha256.o
+cc -std=c11 -Wall -Wextra -Werror -Wshadow -Wformat=2 -DECC_BUILD_SEED=422713ULL -Iinclude -O2 -g -fanalyzer -c src/sha512.c -o build/analyzer/sha512.o
+cc -std=c11 -Wall -Wextra -Werror -Wshadow -Wformat=2 -DECC_BUILD_SEED=422713ULL -Iinclude -O2 -g -fanalyzer -c src/fe25519.c -o build/analyzer/fe25519.o
+cc -std=c11 -Wall -Wextra -Werror -Wshadow -Wformat=2 -DECC_BUILD_SEED=422713ULL -Iinclude -O2 -g -fanalyzer -c src/sc25519.c -o build/analyzer/sc25519.o
+cc -std=c11 -Wall -Wextra -Werror -Wshadow -Wformat=2 -DECC_BUILD_SEED=422713ULL -Iinclude -O2 -g -fanalyzer -c src/x25519.c -o build/analyzer/x25519.o
+cc -std=c11 -Wall -Wextra -Werror -Wshadow -Wformat=2 -DECC_BUILD_SEED=422713ULL -Iinclude -O2 -g -fanalyzer -c src/ed25519.c -o build/analyzer/ed25519.o
+cc -std=c11 -Wall -Wextra -Werror -Wshadow -Wformat=2 -DECC_BUILD_SEED=422713ULL -Iinclude -O2 -g -fanalyzer -c src/p256_math.c -o build/analyzer/p256_math.o
+cc -std=c11 -Wall -Wextra -Werror -Wshadow -Wformat=2 -DECC_BUILD_SEED=422713ULL -Iinclude -O2 -g -fanalyzer -c src/ecdsa_p256.c -o build/analyzer/ecdsa_p256.o
+ar rcs build/analyzer/libecc_core.a build/analyzer/sha256.o build/analyzer/sha512.o build/analyzer/fe25519.o build/analyzer/sc25519.o build/analyzer/x25519.o build/analyzer/ed25519.o build/analyzer/p256_math.o build/analyzer/ecdsa_p256.o
+make[1]: Leaving directory '/workspace/ecc_core'
+fanalyzer: CLEAN
+--- make clean ---
+rm -rf build
+--- pytest ---
+============================= test session starts ==============================
+platform linux -- Python 3.12.16, pytest-8.3.4, pluggy-1.7.0 -- /opt/py312/bin/python3.12
+cachedir: /tmp/pytest_cache
+rootdir: /tests
+collecting ... collected 6 items
+
+../../tests/test_harness.py::test_baseline_smoke_and_analyzer PASSED     [ 16%]
+../../tests/test_harness.py::test_bug1_fe25519_canonical PASSED          [ 33%]
+../../tests/test_harness.py::test_bug2_x25519_ladder_and_torsion PASSED  [ 50%]
+../../tests/test_harness.py::test_bug3_ed25519_rfc8032_and_strict PASSED [ 66%]
+../../tests/test_harness.py::test_bug4_ecdsa_p256_rfc6979_and_curve PASSED [ 83%]
+../../tests/test_harness.py::test_coupled_ecc_handshake PASSED           [100%]
+
+============================== 6 passed in 8.75s ===============================
+TRIAL_PYTEST_RC=0

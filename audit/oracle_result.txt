@@ -1,0 +1,41 @@
+rm -rf build
+cc -std=c11 -Wall -Wextra -Werror -Wshadow -Wformat=2 -DECC_BUILD_SEED=422713ULL -Iinclude -O2 -g -c src/sha256.c -o build/release/sha256.o
+cc -std=c11 -Wall -Wextra -Werror -Wshadow -Wformat=2 -DECC_BUILD_SEED=422713ULL -Iinclude -O2 -g -c src/sha512.c -o build/release/sha512.o
+cc -std=c11 -Wall -Wextra -Werror -Wshadow -Wformat=2 -DECC_BUILD_SEED=422713ULL -Iinclude -O2 -g -c src/fe25519.c -o build/release/fe25519.o
+cc -std=c11 -Wall -Wextra -Werror -Wshadow -Wformat=2 -DECC_BUILD_SEED=422713ULL -Iinclude -O2 -g -c src/sc25519.c -o build/release/sc25519.o
+cc -std=c11 -Wall -Wextra -Werror -Wshadow -Wformat=2 -DECC_BUILD_SEED=422713ULL -Iinclude -O2 -g -c src/x25519.c -o build/release/x25519.o
+cc -std=c11 -Wall -Wextra -Werror -Wshadow -Wformat=2 -DECC_BUILD_SEED=422713ULL -Iinclude -O2 -g -c src/ed25519.c -o build/release/ed25519.o
+cc -std=c11 -Wall -Wextra -Werror -Wshadow -Wformat=2 -DECC_BUILD_SEED=422713ULL -Iinclude -O2 -g -c src/p256_math.c -o build/release/p256_math.o
+cc -std=c11 -Wall -Wextra -Werror -Wshadow -Wformat=2 -DECC_BUILD_SEED=422713ULL -Iinclude -O2 -g -c src/ecdsa_p256.c -o build/release/ecdsa_p256.o
+ar rcs build/release/libecc_core.a build/release/sha256.o build/release/sha512.o build/release/fe25519.o build/release/sc25519.o build/release/x25519.o build/release/ed25519.o build/release/p256_math.o build/release/ecdsa_p256.o
+cc -std=c11 -Wall -Wextra -Werror -Wshadow -Wformat=2 -DECC_BUILD_SEED=422713ULL -Iinclude -O2 -g test_smoke.c build/release/libecc_core.a -o build/release/test_smoke 
+./build/release/test_smoke
+SMOKE_BASELINE: PASS
+clang-format --dry-run --Werror src/sha256.c src/sha512.c src/fe25519.c src/sc25519.c src/x25519.c src/ed25519.c src/p256_math.c src/ecdsa_p256.c include/ecc_core.h include/ecc_internal.h test_smoke.c
+clang-tidy src/sha256.c src/sha512.c src/fe25519.c src/sc25519.c src/x25519.c src/ed25519.c src/p256_math.c src/ecdsa_p256.c -- -std=c11 -DECC_BUILD_SEED=422713ULL -Iinclude
+329 warnings generated.
+658 warnings generated.
+987 warnings generated.
+1316 warnings generated.
+1645 warnings generated.
+1974 warnings generated.
+2238 warnings generated.
+2567 warnings generated.
+Suppressed 2567 warnings (2567 in non-user code).
+Use -header-filter=.* to display errors from all non-system headers. Use -system-headers to display errors from system headers as well.
+rm -rf build
+============================= test session starts ==============================
+platform linux -- Python 3.12.16, pytest-8.3.4, pluggy-1.7.0 -- /opt/py312/bin/python3.12
+cachedir: /tmp/pytest_cache
+rootdir: /tests
+collecting ... collected 6 items
+
+../../tests/test_harness.py::test_baseline_smoke_and_analyzer PASSED     [ 16%]
+../../tests/test_harness.py::test_bug1_fe25519_canonical PASSED          [ 33%]
+../../tests/test_harness.py::test_bug2_x25519_ladder_and_torsion PASSED  [ 50%]
+../../tests/test_harness.py::test_bug3_ed25519_rfc8032_and_strict PASSED [ 66%]
+../../tests/test_harness.py::test_bug4_ecdsa_p256_rfc6979_and_curve PASSED [ 83%]
+../../tests/test_harness.py::test_coupled_ecc_handshake PASSED           [100%]
+
+============================== 6 passed in 6.70s ===============================
+oracle_elapsed_sec=9

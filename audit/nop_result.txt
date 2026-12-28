@@ -1,0 +1,112 @@
+============================= test session starts ==============================
+platform linux -- Python 3.12.16, pytest-8.3.4, pluggy-1.7.0 -- /opt/py312/bin/python3.12
+cachedir: /tmp/pytest_cache
+rootdir: /tests
+collecting ... collected 6 items
+
+../../tests/test_harness.py::test_baseline_smoke_and_analyzer PASSED     [ 16%]
+../../tests/test_harness.py::test_bug1_fe25519_canonical FAILED          [ 33%]
+../../tests/test_harness.py::test_bug2_x25519_ladder_and_torsion FAILED  [ 50%]
+../../tests/test_harness.py::test_bug3_ed25519_rfc8032_and_strict FAILED [ 66%]
+../../tests/test_harness.py::test_bug4_ecdsa_p256_rfc6979_and_curve FAILED [ 83%]
+../../tests/test_harness.py::test_coupled_ecc_handshake FAILED           [100%]
+
+=================================== FAILURES ===================================
+_________________________ test_bug1_fe25519_canonical __________________________
+
+asan_lib = (PosixPath('/tmp/pytest-of-root/pytest-0/ecc_asan_lib0/libecc_core.a'), '')
+
+    def test_bug1_fe25519_canonical(asan_lib: tuple[Path | None, str]) -> None:
+        """Bug 1: GF(2^255-19) canonical branchless reduction across [p, 2^255-1]."""
+        lib_path, build_err = asan_lib
+        rc, out, err = compile_and_run_suite(
+            TESTS_DIR / "test_fe25519.c", _workspace(), lib_path, build_err
+        )
+>       assert rc == 0, f"test_fe25519 failed (rc={rc}):\n{out}\n{err}"
+E       AssertionError: test_fe25519 failed (rc=1):
+E         
+E         FAIL [edge_p_plus_k]: mismatch (got[0]=ed got[31]=7f exp[0]=00 exp[31]=00)
+E         
+E       assert 1 == 0
+
+/tests/test_harness.py:168: AssertionError
+_____________________ test_bug2_x25519_ladder_and_torsion ______________________
+
+asan_lib = (PosixPath('/tmp/pytest-of-root/pytest-0/ecc_asan_lib0/libecc_core.a'), '')
+
+    def test_bug2_x25519_ladder_and_torsion(asan_lib: tuple[Path | None, str]) -> None:
+        """Bug 2: RFC 7748 X25519 vectors, bit-255 masking, & 14 low-order rejections."""
+        lib_path, build_err = asan_lib
+        rc, out, err = compile_and_run_suite(
+            TESTS_DIR / "test_x25519.c", _workspace(), lib_path, build_err
+        )
+>       assert rc == 0, f"test_x25519 failed (rc={rc}):\n{out}\n{err}"
+E       AssertionError: test_x25519 failed (rc=1):
+E         
+E         FAIL [rfc7748_5.2_v2]: st=0 got[0]=22 exp[0]=95
+E         
+E       assert 1 == 0
+
+/tests/test_harness.py:180: AssertionError
+_____________________ test_bug3_ed25519_rfc8032_and_strict _____________________
+
+asan_lib = (PosixPath('/tmp/pytest-of-root/pytest-0/ecc_asan_lib0/libecc_core.a'), '')
+
+    def test_bug3_ed25519_rfc8032_and_strict(asan_lib: tuple[Path | None, str]) -> None:
+        """Bug 3: RFC 8032 vectors, S<L malleability, y<p decoding, & 8 torsion rejections."""
+        lib_path, build_err = asan_lib
+        rc, out, err = compile_and_run_suite(
+            TESTS_DIR / "test_ed25519.c", _workspace(), lib_path, build_err
+        )
+>       assert rc == 0, f"test_ed25519 failed (rc={rc}):\n{out}\n{err}"
+E       AssertionError: test_ed25519 failed (rc=1):
+E         
+E         FAIL: accepted malleable S + L signature
+E         
+E       assert 1 == 0
+
+/tests/test_harness.py:192: AssertionError
+____________________ test_bug4_ecdsa_p256_rfc6979_and_curve ____________________
+
+asan_lib = (PosixPath('/tmp/pytest-of-root/pytest-0/ecc_asan_lib0/libecc_core.a'), '')
+
+    def test_bug4_ecdsa_p256_rfc6979_and_curve(asan_lib: tuple[Path | None, str]) -> None:
+        """Bug 4: RFC 6979 P-256 deterministic low-S, r/s bounds, & curve validation."""
+        lib_path, build_err = asan_lib
+        rc, out, err = compile_and_run_suite(
+            TESTS_DIR / "test_ecdsa_p256.c", _workspace(), lib_path, build_err
+        )
+>       assert rc == 0, f"test_ecdsa_p256 failed (rc={rc}):\n{out}\n{err}"
+E       AssertionError: test_ecdsa_p256 failed (rc=1):
+E         
+E         FAIL: RFC 6979 A.2.5 'sample' low-S sig mismatch
+E         
+E       assert 1 == 0
+
+/tests/test_harness.py:205: AssertionError
+__________________________ test_coupled_ecc_handshake __________________________
+
+asan_lib = (PosixPath('/tmp/pytest-of-root/pytest-0/ecc_asan_lib0/libecc_core.a'), '')
+
+    def test_coupled_ecc_handshake(asan_lib: tuple[Path | None, str]) -> None:
+        """Coupled end-to-end handshake exercising all four ECC primitives together."""
+        lib_path, build_err = asan_lib
+        rc, out, err = compile_and_run_suite(
+            TESTS_DIR / "test_coupled.c", _workspace(), lib_path, build_err
+        )
+>       assert rc == 0, f"test_coupled failed (rc={rc}):\n{out}\n{err}"
+E       AssertionError: test_coupled failed (rc=1):
+E         
+E         FAIL: round 0 x25519 agreement
+E         
+E       assert 1 == 0
+
+/tests/test_harness.py:218: AssertionError
+=========================== short test summary info ============================
+FAILED ../../tests/test_harness.py::test_bug1_fe25519_canonical - AssertionEr...
+FAILED ../../tests/test_harness.py::test_bug2_x25519_ladder_and_torsion - Ass...
+FAILED ../../tests/test_harness.py::test_bug3_ed25519_rfc8032_and_strict - As...
+FAILED ../../tests/test_harness.py::test_bug4_ecdsa_p256_rfc6979_and_curve - ...
+FAILED ../../tests/test_harness.py::test_coupled_ecc_handshake - AssertionErr...
+========================= 5 failed, 1 passed in 4.83s ==========================
+nop_exit_code=1

@@ -1,0 +1,6 @@
+# Offline Python 3.12 verifier and linter wheels (bookworm manylinux_x86_64)
+pytest==8.3.4 # spdx: MIT
+ruff==0.8.4 # spdx: MIT
+pluggy==1.7.0 # spdx: MIT
+iniconfig==2.3.1 # spdx: MIT
+packaging==26.4 # spdx: Apache-2.0 OR BSD-2-Clause

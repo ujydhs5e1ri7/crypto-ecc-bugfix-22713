@@ -1,0 +1,38 @@
+id: crypto_ecc_bugfix_22713
+title: "Cryptography Library Bug Fixing: C11 ECC Core (GF(2^255-19), X25519, Ed25519, ECDSA-P256)"
+track: B6
+category: cryptography-bugfix
+difficulty: expert
+language: c
+seed: 422713
+author: CairnBuild
+license: MIT
+dockerfile: Dockerfile
+workdir: /workspace/ecc_core
+instruction: instruction.md
+solution:
+  script: solution/solve.sh
+  reference_patch: solution/reference.patch
+  alt_impl_patch: solution/alt_impl.patch
+tests:
+  entrypoint: "pytest -o cache_dir=/tmp/pytest_cache -v /tests/test_harness.py"
+  files:
+    - tests/test_harness.py
+    - tests/test_fe25519.c
+    - tests/test_x25519.c
+    - tests/test_ed25519.c
+    - tests/test_ecdsa_p256.c
+    - tests/test_coupled.c
+rubric:
+  schema: rubric/rubric.json
+  blocking_criteria: rubric/blocking_criteria.json
+  evaluator: rubric/evaluate.py
+resources:
+  cpus: 2
+  memory_mb: 2048
+  network: none
+  build_timeout_sec: 60
+  test_timeout_sec: 25
+allowed_edit_paths:
+  - "environment/ecc_core/src/*.c"
+  - "src/*.c"

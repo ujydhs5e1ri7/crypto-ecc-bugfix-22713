@@ -1,0 +1,15 @@
+task_id=crypto_ecc_bugfix_22713
+seed=422713
+build1_elapsed_sec=38
+build2_elapsed_sec=36
+image1_id=sha256:d1a2fe18131e4bb7b139ff69f7574bb6e6cb52687ca316a3fdc2421dc69624bf
+image2_id=sha256:41db8c551ab5943d9b8e50d41f9fa141e385d3de077ee10403f25877694dbef7
+workspace_tree_sha256_build1=691e6e09eedcaab51d3a62285dc7c9be9d9a5f10e6a80169565b2952b23ee997
+workspace_tree_sha256_build2=691e6e09eedcaab51d3a62285dc7c9be9d9a5f10e6a80169565b2952b23ee997
+deterministic_workspace_match=true
+gcc=gcc (GCC) 14.3.0
+clang_format=Debian clang-format version 14.0.6
+clang_tidy=Debian LLVM version 14.0.6
+python=Python 3.12.16
+pytest=pytest 8.3.4
+ruff=ruff 0.8.4
